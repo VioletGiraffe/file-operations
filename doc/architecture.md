@@ -148,8 +148,9 @@ conversions themselves are thin_io's `qt_paths.hpp`.
 
 `compareFolders()` enumerates both trees, pairs entries by relative path (exactly, or folding case and Unicode
 normalization), and reads file contents only where type and size cannot already tell a pair apart. Directory links are
-followed, so a link is judged by the contents it gives access to. `compareFileContents()` is the byte comparison
-underneath.
+followed, so a link is judged by the contents it gives access to. `CFileContentComparer` is the byte comparison
+underneath. It reads uncached where the filesystem allows that; the measurements:
+[transfer-performance.md](transfer-performance.md).
 
 ## Shell operations (`shelloperations/`)
 

@@ -11,6 +11,7 @@
 #include "compiler/compiler_warnings_control.h"
 #include "file.hpp" // thin_io
 #include "qt_paths.hpp" // thin_io
+#include "uncached_io.hpp" // thin_io
 #include "utility/performance_cores.hpp"
 #include "utility/power_throttling.hpp"
 
@@ -44,7 +45,6 @@ RESTORE_COMPILER_WARNINGS
 #include <iterator>
 #include <memory>
 #include <mutex>
-#include <new>
 #include <numeric>
 #include <optional>
 #include <random>
@@ -107,22 +107,8 @@ static constexpr FileSet fileSets[] = {
 
 // --- I/O ---
 
-// Uncached I/O requires the buffer, the offset and the length aligned to the sector size; 4 KiB covers every common drive
-static constexpr uint64_t ioAlignment = 4096;
 // The engine's chunk: CFileOperationJob's default
 static constexpr uint64_t copyChunkSize = 8ull << 20;
-
-struct AlignedDeleter
-{
-	void operator()(std::byte* buffer) const noexcept { ::operator delete[](buffer, std::align_val_t{ ioAlignment }); }
-};
-
-using AlignedBuffer = std::unique_ptr<std::byte[], AlignedDeleter>;
-
-[[nodiscard]] static AlignedBuffer alignedBuffer(const uint64_t size)
-{
-	return AlignedBuffer{ static_cast<std::byte*>(::operator new[](static_cast<size_t>(size), std::align_val_t{ ioAlignment })) };
-}
 
 [[nodiscard]] static thin_io::file openFile(const QString& path, const AccessMode access, const Disposition disposition, const CacheMode cacheMode)
 {
@@ -218,23 +204,19 @@ private:
 struct ReadBuffers
 {
 	explicit ReadBuffers(const uint64_t chunkSize, const bool parallel) :
-		a{ alignedBuffer(chunkSize) }, b{ alignedBuffer(chunkSize) }, reader{ parallel ? std::make_unique<BackgroundReader>() : nullptr }
+		a{ thin_io::make_uncached_io_buffer(static_cast<size_t>(chunkSize)) }, b{ thin_io::make_uncached_io_buffer(static_cast<size_t>(chunkSize)) },
+		reader{ parallel ? std::make_unique<BackgroundReader>() : nullptr }
 	{}
 
-	AlignedBuffer a;
-	AlignedBuffer b;
+	thin_io::uncached_io_buffer a;
+	thin_io::uncached_io_buffer b;
 	std::unique_ptr<BackgroundReader> reader;
 };
-
-[[nodiscard]] static constexpr uint64_t wholeSectors(const uint64_t bytes)
-{
-	return (bytes + ioAlignment - 1) / ioAlignment * ioAlignment;
-}
 
 // Whole sectors, as uncached reads require, and no further than the end of the file: a larger uncached request is slower
 [[nodiscard]] static uint64_t readRequestSize(const uint64_t chunkSize, const uint64_t remaining)
 {
-	return std::min(chunkSize, wholeSectors(remaining));
+	return std::min(chunkSize, thin_io::uncached_io_size(remaining));
 }
 
 // With buffers.reader, the second file is read on that thread while this one reads the first
@@ -267,9 +249,13 @@ struct ReadBuffers
 	return true;
 }
 
-#ifdef _WIN32
-// compareFileContents() with both blocks prefetched before memcmp touches them
-[[nodiscard]] static bool compareMappedPrefetched(const QString& pathA, const QString& pathB)
+enum class Prefetch
+{
+	No,
+	Yes // Windows only
+};
+
+[[nodiscard]] static bool compareMapped(const QString& pathA, const QString& pathB, [[maybe_unused]] const Prefetch prefetch)
 {
 	QFile fileA{ pathA }, fileB{ pathB };
 	if (!fileA.open(QFile::ReadOnly) || !fileB.open(QFile::ReadOnly))
@@ -279,7 +265,7 @@ struct ReadBuffers
 	if (size != fileB.size())
 		return false;
 
-	static constexpr qint64 blockSize = 1024 * 1024; // compareFileContents()'s
+	static constexpr qint64 blockSize = 1024 * 1024;
 	for (qint64 pos = 0; pos < size; pos += blockSize)
 	{
 		const qint64 blockLength = std::min(blockSize, size - pos);
@@ -288,9 +274,14 @@ struct ReadBuffers
 		if (!dataA || !dataB)
 			fail("Cannot map " + pathA + " or " + pathB);
 
-		WIN32_MEMORY_RANGE_ENTRY ranges[] = { { dataA, static_cast<SIZE_T>(blockLength) }, { dataB, static_cast<SIZE_T>(blockLength) } };
-		if (!::PrefetchVirtualMemory(::GetCurrentProcess(), std::size(ranges), ranges, 0))
-			fail("Cannot prefetch " + pathA + " or " + pathB);
+#ifdef _WIN32
+		if (prefetch == Prefetch::Yes)
+		{
+			WIN32_MEMORY_RANGE_ENTRY ranges[] = { { dataA, static_cast<SIZE_T>(blockLength) }, { dataB, static_cast<SIZE_T>(blockLength) } };
+			if (!::PrefetchVirtualMemory(::GetCurrentProcess(), std::size(ranges), ranges, 0))
+				fail("Cannot prefetch " + pathA + " or " + pathB);
+		}
+#endif
 
 		const bool blockEqual = ::memcmp(dataA, dataB, static_cast<size_t>(blockLength)) == 0;
 		fileA.unmap(dataA);
@@ -300,12 +291,11 @@ struct ReadBuffers
 	}
 	return true;
 }
-#endif
 
 // The copies flush nothing: measure() flushes the destination volume once per set
 
 // The staged copy's I/O without its staging name, metadata and rename: create, set the size, preallocate, write
-static void copyByReading(const QString& source, const QString& destination, const CacheMode readMode, const CacheMode writeMode, AlignedBuffer& buffer)
+static void copyByReading(const QString& source, const QString& destination, const CacheMode readMode, const CacheMode writeMode, thin_io::uncached_io_buffer& buffer)
 {
 	thin_io::file sourceFile = openFile(source, AccessMode::Read, Disposition::OpenExisting, readMode);
 	thin_io::file destinationFile = openFile(destination, AccessMode::Write, Disposition::CreateNew, writeMode);
@@ -321,7 +311,7 @@ static void copyByReading(const QString& source, const QString& destination, con
 			fail("Cannot read " + source);
 
 		// Uncached writes take whole sectors: the last one is padded, and the size set again after the loop
-		const uint64_t writeSize = writeMode == CacheMode::NoOsCaching ? wholeSectors(*bytesRead) : *bytesRead;
+		const uint64_t writeSize = writeMode == CacheMode::NoOsCaching ? thin_io::uncached_io_size(*bytesRead) : *bytesRead;
 		const auto written = destinationFile.write(buffer.get(), writeSize);
 		if (!written || *written != writeSize)
 			fail("Cannot write " + destination);
@@ -474,14 +464,15 @@ struct Variant
 {
 	std::vector<Variant> variants;
 
-	variants.push_back({ "compare-mapped", Kind::Compare, true, [](const QString& a, const QString& b) {
-		const ContentComparisonResult result = compareFileContents(a, b);
+	variants.push_back({ "compare-engine", Kind::Compare, false, [comparer = std::make_shared<CFileContentComparer>()](const QString& a, const QString& b) {
+		const ContentComparisonResult result = comparer->compare(a, b);
 		if (result == ContentComparisonResult::Error)
 			fail("Cannot compare " + a + " with " + b);
 		return result == ContentComparisonResult::Equal;
 	}, {} });
+	variants.push_back({ "compare-mapped", Kind::Compare, true, [](const QString& a, const QString& b) { return compareMapped(a, b, Prefetch::No); }, {} });
 #ifdef _WIN32
-	variants.push_back({ "compare-mapped-prefetch", Kind::Compare, true, compareMappedPrefetched, {} });
+	variants.push_back({ "compare-mapped-prefetch", Kind::Compare, true, [](const QString& a, const QString& b) { return compareMapped(a, b, Prefetch::Yes); }, {} });
 #endif
 
 	const auto addCompare = [&variants](const char* name, const uint64_t chunkSize, const CacheMode cacheMode, const bool parallel) {
@@ -501,7 +492,7 @@ struct Variant
 	variants.push_back({ "copy-staged", Kind::Copy, false, {}, copyStaged });
 
 	const auto addCopy = [&variants](const char* name, const CacheMode readMode, const CacheMode writeMode) {
-		auto buffer = std::make_shared<AlignedBuffer>(alignedBuffer(copyChunkSize));
+		auto buffer = std::make_shared<thin_io::uncached_io_buffer>(thin_io::make_uncached_io_buffer(static_cast<size_t>(copyChunkSize)));
 		variants.push_back({ name, Kind::Copy, false, {}, [buffer, readMode, writeMode](const QString& source, const QString& destination) {
 			copyByReading(source, destination, readMode, writeMode, *buffer);
 		} });

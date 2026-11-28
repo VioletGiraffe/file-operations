@@ -5,7 +5,7 @@ run it: [testing.md](testing.md), "Transfer benchmark". Figures are milliseconds
 samples: 2 passes of 2 rounds. The spread in brackets is (max - min) / median. MB/s is one side of the 512 MB set.
 
 Variants, defined in the benchmark's source:
-- `compare-mapped` - memory-mapped: the method `compareFileContents()` uses.
+- `compare-mapped` - memory-mapped in 1 MB blocks.
 - `compare-mapped-prefetch` - the same, with `PrefetchVirtualMemory` on both blocks before they are compared.
 - `-read` - in chunks through the system cache; `-uncached` - `sys_cache_mode::NoOsCaching`, sector-aligned.
 - `-sequential` - read with `sys_cache_mode::SequentialCaching`: `FILE_FLAG_SEQUENTIAL_SCAN`; a copy writes without it.
@@ -212,6 +212,8 @@ Until the last file was closed:
 - Flushed, the uncached variants (`copy-uncached`, `copy-copyfileex-nobuffering`) have the lower median in every set:
   1.1-1.5x faster than their cached counterparts, `copy-read` and `copy-copyfileex`. Only `copy-uncached` at 64 KB and
   1 MB is clear of its counterpart's range.
+- The flushed medians of a cached variant and its uncached counterpart differ by 0.07-0.36 s in every set, from 4 MB to
+  128 MB of data: the difference does not grow in proportion to the data.
 - Until the last file was closed, the cached variants have the lower median in every set: 1.4-1.9x at 4 KB and 8-10x at
   16 MB. The ranges overlap at 4 KB, and for `copy-read` and `copy-uncached` at 64 KB.
 - `copy-uncached-read`, which writes through the cache, is on the side of the cached variants in both measures.
@@ -219,3 +221,18 @@ Until the last file was closed:
   round 1 was within 13% of the cached variants. Their medians average two levels of two samples each. The cause was not
   measured.
 - The flushed times of the cached variants are 1.0-1.1 s at 4 KB, 64 KB and 1 MB, for 4, 32 and 64 MB of data.
+
+## Compare: buffers kept or allocated per pair
+
+`compare-engine` is `CFileContentComparer`, which keeps its two 8 MB buffers; "per pair" is a variant that made a new
+comparer for each pair, removed from the benchmark afterwards. Both sides on the SN720, uncached, no remount, 4 rounds in
+each of 2 passes. Cells: median ms, pass 1 / pass 2.
+
+| Compare | 4 KB | 64 KB | 1 MB | 16 MB |
+|---|---|---|---|---|
+| `compare-engine` | 189 / 190 | 166 / 165 | 60.9 / 59.8 | 95.5 / 95.6 |
+| Per pair | 211 / 205 | 188 / 180 | 78.7 / 78.5 | 110 / 109 |
+| `compare-uncached-8m` | 188 / 177 | 161 / 157 | 62.1 / 58.7 | 96.7 / 94.9 |
+
+- A new pair of buffers per pair costs 8-31% of the time: most at 1 MB.
+- `compare-engine` is within 2% of `compare-uncached-8m` from 1 MB up, and up to 7% slower at 4 KB and 64 KB.

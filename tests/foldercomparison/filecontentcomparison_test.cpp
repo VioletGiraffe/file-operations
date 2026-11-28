@@ -129,14 +129,15 @@ TEST_CASE("compareFileContents: random files differ from other random files, and
 namespace {
 
 // compareFileContents() compares files in blocks of this size
-constexpr qsizetype comparisonBlockSize = 1024 * 1024;
+constexpr qsizetype comparisonBlockSize = 8 * 1024 * 1024;
 
 // Distinct byte values, so a shifted or misread block cannot pass for the expected one
 [[nodiscard]] QByteArray patternedData(const qsizetype size)
 {
 	QByteArray data(size, Qt::Uninitialized);
+	char* const bytes = data.data();
 	for (qsizetype i = 0; i < size; ++i)
-		data[i] = static_cast<char>((i * 31 + 7) % 251);
+		bytes[i] = static_cast<char>((i * 31 + 7) % 251);
 	return data;
 }
 
@@ -283,6 +284,53 @@ TEST_CASE("compareFileContents: an abort stops before the next block, and the co
 		}) == ContentComparisonResult::Aborted);
 		CHECK(progressReports == 1);
 	}
+}
+
+TEST_CASE("CFileContentComparer: one comparer gives each of several pairs its own result", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray large = patternedData(comparisonBlockSize + 1), small = patternedData(5000);
+	const QString largeA = writeFile(dir, QSL("largeA"), large), largeB = writeFile(dir, QSL("largeB"), large);
+	// Past the end of the small files, whose comparison must not read what this one leaves there
+	const QString largeDifferent = writeFile(dir, QSL("largeDifferent"), withByteFlipped(large, small.size() + 1000));
+	const QString smallA = writeFile(dir, QSL("smallA"), small), smallB = writeFile(dir, QSL("smallB"), small);
+	const QString smallDifferent = writeFile(dir, QSL("smallDifferent"), withByteFlipped(small, small.size() - 1));
+
+	CFileContentComparer comparer;
+	CHECK(comparer.compare(largeA, largeB) == ContentComparisonResult::Equal);
+	CHECK(comparer.compare(largeA, largeDifferent) == ContentComparisonResult::Different);
+	CHECK(comparer.compare(smallA, smallB) == ContentComparisonResult::Equal);
+	CHECK(comparer.compare(smallA, smallDifferent) == ContentComparisonResult::Different);
+	CHECK(comparer.compare(smallA, dir.filePath(QSL("missing"))) == ContentComparisonResult::Error);
+	CHECK(comparer.compare(largeA, largeB) == ContentComparisonResult::Equal);
+}
+
+TEST_CASE("compareFileContents: a file resized during the comparison", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(2 * comparisonBlockSize + 1);
+	const QString a = writeFile(dir, QSL("a"), data), b = writeFile(dir, QSL("b"), data);
+
+	qint64 newSize = 0;
+	ContentComparisonResult expected = ContentComparisonResult::Error;
+	SECTION("Shrunk below the next block") { newSize = comparisonBlockSize; }
+	SECTION("Shrunk inside the next block") { newSize = comparisonBlockSize + 1000; }
+	SECTION("Grown: nothing past the size at the start is compared")
+	{
+		newSize = data.size() + 5000;
+		expected = ContentComparisonResult::Equal;
+	}
+
+	CAPTURE(newSize);
+	bool resized = false;
+	const auto resizeOnce = [&](uint64_t) {
+		if (!resized)
+			resized = QFile{ b }.resize(newSize);
+	};
+	CHECK(compareFileContents(a, b, std::atomic<bool>{ false }, resizeOnce) == expected);
+	CHECK(resized);
 }
 
 int main(int argc, char* argv[])

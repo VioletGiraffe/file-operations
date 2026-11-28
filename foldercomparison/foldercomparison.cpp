@@ -172,6 +172,7 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 	for (const auto& item : right)
 		result.differences.push_back(singleSidedEntry(item.second, EntryDifference::OnlyInRight));
 
+	CFileContentComparer comparer;
 	uint64_t comparedBytes = 0;
 	for (const auto& candidate : contentCandidates)
 	{
@@ -181,7 +182,7 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 			break;
 		}
 
-		const auto comparison = compareFileContents(leftPrefix % candidate.first.relativePath,
+		const auto comparison = comparer.compare(leftPrefix % candidate.first.relativePath,
 			rightPrefix % candidate.second.relativePath, abort, [&](uint64_t bytesCompared) {
 				comparedBytes += bytesCompared;
 				if (onProgress)

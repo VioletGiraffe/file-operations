@@ -41,7 +41,7 @@ directory scanning, folder comparison, and the platform shell's own file operati
 - `compareFolders()`: compares two folder trees, matching names exactly or across letter case and Unicode
   normalization, and reading file contents only where type and size cannot already tell files apart. Reports progress
   and can be aborted.
-- `compareFileContents()`: byte comparison of two files.
+- `CFileContentComparer`: byte comparison of pairs of files; `compareFileContents()` for a single pair.
 
 **Shell operations** (`shelloperations/`)
 
@@ -56,7 +56,7 @@ directory scanning, folder comparison, and the platform shell's own file operati
 | `fileoperations/` | The engine, and the user-facing wording any front end shares. QtCore only. | `fileoperations` |
 | `fileoperationsui/` | `CFileOperationDialog`, `CFileOperationPrompt`. QtWidgets. | `fileoperationsui` |
 | `directoryscan/` | `scanDirectory()` and `QString`-path access to thin_io. | `fileoperations` |
-| `foldercomparison/` | `compareFolders()`, `compareFileContents()`. Needs `directoryscan`. | `fileoperations` |
+| `foldercomparison/` | `compareFolders()`, `CFileContentComparer`. Needs `directoryscan`. | `fileoperations` |
 | `paths/` | Path text grammar: absolute roots, lexical normalization. | `fileoperations` |
 | `shelloperations/` | `CShellOperationRunner`, and the shell's own file operations. | `fileoperations` |
 | `libraries/` | The library projects, and the `.pri` files a host includes to link them. | |
