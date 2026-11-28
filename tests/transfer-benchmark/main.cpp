@@ -41,6 +41,7 @@ RESTORE_COMPILER_WARNINGS
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -266,6 +267,41 @@ struct ReadBuffers
 	return true;
 }
 
+#ifdef _WIN32
+// compareFileContents() with both blocks prefetched before memcmp touches them
+[[nodiscard]] static bool compareMappedPrefetched(const QString& pathA, const QString& pathB)
+{
+	QFile fileA{ pathA }, fileB{ pathB };
+	if (!fileA.open(QFile::ReadOnly) || !fileB.open(QFile::ReadOnly))
+		fail("Cannot open " + pathA + " or " + pathB);
+
+	const qint64 size = fileA.size();
+	if (size != fileB.size())
+		return false;
+
+	static constexpr qint64 blockSize = 1024 * 1024; // compareFileContents()'s
+	for (qint64 pos = 0; pos < size; pos += blockSize)
+	{
+		const qint64 blockLength = std::min(blockSize, size - pos);
+		uchar* const dataA = fileA.map(pos, blockLength);
+		uchar* const dataB = fileB.map(pos, blockLength);
+		if (!dataA || !dataB)
+			fail("Cannot map " + pathA + " or " + pathB);
+
+		WIN32_MEMORY_RANGE_ENTRY ranges[] = { { dataA, static_cast<SIZE_T>(blockLength) }, { dataB, static_cast<SIZE_T>(blockLength) } };
+		if (!::PrefetchVirtualMemory(::GetCurrentProcess(), std::size(ranges), ranges, 0))
+			fail("Cannot prefetch " + pathA + " or " + pathB);
+
+		const bool blockEqual = ::memcmp(dataA, dataB, static_cast<size_t>(blockLength)) == 0;
+		fileA.unmap(dataA);
+		fileB.unmap(dataB);
+		if (!blockEqual)
+			return false;
+	}
+	return true;
+}
+#endif
+
 // The copies flush nothing: measure() flushes the destination volume once per set
 
 // The staged copy's I/O without its staging name, metadata and rename: create, set the size, preallocate, write
@@ -444,15 +480,20 @@ struct Variant
 			fail("Cannot compare " + a + " with " + b);
 		return result == ContentComparisonResult::Equal;
 	}, {} });
+#ifdef _WIN32
+	variants.push_back({ "compare-mapped-prefetch", Kind::Compare, true, compareMappedPrefetched, {} });
+#endif
 
 	const auto addCompare = [&variants](const char* name, const uint64_t chunkSize, const CacheMode cacheMode, const bool parallel) {
 		auto buffers = std::make_shared<ReadBuffers>(chunkSize, parallel);
-		variants.push_back({ name, Kind::Compare, cacheMode == CacheMode::CachingEnabled, [buffers, chunkSize, cacheMode](const QString& a, const QString& b) {
+		variants.push_back({ name, Kind::Compare, cacheMode != CacheMode::NoOsCaching, [buffers, chunkSize, cacheMode](const QString& a, const QString& b) {
 			return compareByReading(a, b, chunkSize, cacheMode, *buffers);
 		}, {} });
 	};
 	addCompare("compare-read-1m", 1ull << 20, CacheMode::CachingEnabled, false);
+	addCompare("compare-read-1m-sequential", 1ull << 20, CacheMode::SequentialCaching, false);
 	addCompare("compare-read-8m", 8ull << 20, CacheMode::CachingEnabled, false);
+	addCompare("compare-read-8m-sequential", 8ull << 20, CacheMode::SequentialCaching, false);
 	addCompare("compare-uncached-1m", 1ull << 20, CacheMode::NoOsCaching, false);
 	addCompare("compare-uncached-8m", 8ull << 20, CacheMode::NoOsCaching, false);
 	addCompare("compare-uncached-8m-parallel", 8ull << 20, CacheMode::NoOsCaching, true);
@@ -466,6 +507,7 @@ struct Variant
 		} });
 	};
 	addCopy("copy-read", CacheMode::CachingEnabled, CacheMode::CachingEnabled);
+	addCopy("copy-read-sequential", CacheMode::SequentialCaching, CacheMode::CachingEnabled);
 	addCopy("copy-uncached-read", CacheMode::NoOsCaching, CacheMode::CachingEnabled);
 	addCopy("copy-uncached", CacheMode::NoOsCaching, CacheMode::NoOsCaching);
 

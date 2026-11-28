@@ -6,7 +6,9 @@ samples: 2 passes of 2 rounds. The spread in brackets is (max - min) / median. M
 
 Variants, defined in the benchmark's source:
 - `compare-mapped` - memory-mapped: the method `compareFileContents()` uses.
+- `compare-mapped-prefetch` - the same, with `PrefetchVirtualMemory` on both blocks before they are compared.
 - `-read` - in chunks through the system cache; `-uncached` - `sys_cache_mode::NoOsCaching`, sector-aligned.
+- `-sequential` - read with `sys_cache_mode::SequentialCaching`: `FILE_FLAG_SEQUENTIAL_SCAN`; a copy writes without it.
 - `-1m` / `-8m` - the chunk size of a compare; every copy by reading uses 8 MB chunks.
 - `-parallel` - a background thread reads the second file.
 - `copy-uncached-read` - reads uncached and writes through the cache.
@@ -134,3 +136,86 @@ MB, separate drives. The same-drive run differs by at most 5.5 MB in any cell.
   little is left to flush. `copy-read` and `copy-copyfileex` close it at 32-50%.
 - The fully uncached variants grow the system cache by at most 5 MB in any set. Every other variant grows it by about
   the bytes it reads or writes through the cache: both sides for a cached compare or copy, one side for `copy-uncached-read`.
+
+## Read hints
+
+Each hinted variant against its plain counterpart, timed in the same run: the separate-drives setup, one later session,
+8 variants. The plain variants ran 0.85-1.24x their first run's times at 4 KB and 64 KB, and 0.97-1.05x from 1 MB up.
+
+| Compare | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB | MB/s, 512 MB |
+|---|---|---|---|---|---|---|
+| `compare-mapped` | 221 (5%) | 246 (12%) | 143 (14%) | 262 (5%) | 965 (8%) | 531 |
+| `compare-mapped-prefetch` | 199 (3%) | 123 (4%) | 84.2 (4%) | 152 (4%) | 613 (2%) | 836 |
+| `compare-read-1m` | 205 (21%) | 152 (5%) | 96.2 (6%) | 80.4 (4%) | 278 (1%) | 1842 |
+| `compare-read-1m-sequential` | 224 (7%) | 151 (11%) | 93.3 (4%) | 77.0 (4%) | 271 (14%) | 1888 |
+| `compare-read-8m` | 227 (6%) | 165 (7%) | 95.9 (6%) | 98.0 (5%) | 226 (3%) | 2268 |
+| `compare-read-8m-sequential` | 236 (9%) | 149 (17%) | 93.4 (6%) | 97.5 (9%) | 228 (2%) | 2250 |
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB | MB/s, 512 MB |
+|---|---|---|---|---|---|---|
+| `copy-read` | 251 (25%) | 156 (11%) | 102 (5%) | 129 (10%) | 444 (2%) | 1154 |
+| `copy-read-sequential` | 243 (14%) | 140 (6%) | 102 (7%) | 134 (7%) | 440 (6%) | 1163 |
+
+| Hinted / plain | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `compare-mapped-prefetch` | 0.90 | 0.50 | 0.59 | 0.58 | 0.63 |
+| `compare-read-1m-sequential` | 1.10 | 0.99 | 0.97 | 0.96 | 0.98 |
+| `compare-read-8m-sequential` | 1.04 | 0.90 | 0.97 | 1.00 | 1.01 |
+| `copy-read-sequential` | 0.97 | 0.90 | 1.00 | 1.04 | 0.99 |
+
+Warm, as in the compare tables above:
+
+| Warm | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `compare-mapped` | 28.7 | 33.8 | 36.2 | 72.7 | 284 |
+| `compare-mapped-prefetch` | 31.4 | 32.7 | 42.1 | 80.8 | 326 |
+| `compare-read-1m` | 17.5 | 12.4 | 10.6 | 33.3 | 138 |
+| `compare-read-1m-sequential` | 16.7 | 12.6 | 10.4 | 35.4 | 143 |
+| `compare-read-8m` | 16.5 | 12.7 | 10.8 | 37.8 | 173 |
+| `compare-read-8m-sequential` | 17.7 | 12.5 | 10.1 | 42.9 | 166 |
+
+- The cold samples are cold: every compare ran at least 1.3x faster warm. The smallest gap, `compare-read-8m` at 512 MB,
+  grew the cache by both files' 1024 MB while timed cold.
+- `compare-mapped-prefetch` takes 0.50-0.63 of `compare-mapped`'s time from 64 KB up and 0.90 at 4 KB, with spreads of
+  at most 4%. It is faster than both cached chunked compares up to 1 MB, and slower from 16 MB up: 613 ms at 512 MB
+  against 226 for `compare-read-8m`.
+- Warm, `compare-mapped-prefetch` is up to 1.16x slower than `compare-mapped`.
+- The sequential-scan variants take 0.90-1.10 of their plain counterparts' time in every set. That is within the
+  plain variants' drift between the two sessions, so this run measures no effect of the hint.
+- Every hinted variant grows the system cache by the same amount as its plain counterpart, within 1 MB.
+
+## Copies to a hard disk
+
+Destination: a 2 GB fixed VHDX, NTFS, on a 6 TB SATA hard disk (ST6000VX001). The source volume and the rest of the setup
+are those of the separate-drives run. Five copy variants, up to 16 MB, 2 passes of 2 rounds. Cells: median (min-max), ms.
+
+Until the destination volume is flushed:
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB |
+|---|---|---|---|---|
+| `copy-read` | 1019 (985-1080) | 1058 (1017-1124) | 1070 (866-1128) | 1411 (1263-1843) |
+| `copy-uncached-read` | 1053 (1024-1129) | 989 (777-1079) | 1054 (764-1075) | 1443 (1235-1590) |
+| `copy-uncached` | 765 (503-1086) | 741 (550-977) | 710 (693-793) | 1174 (1129-1303) |
+| `copy-copyfileex` | 1030 (947-1092) | 997 (963-1060) | 1006 (749-1041) | 1508 (1210-1721) |
+| `copy-copyfileex-nobuffering` | 855 (704-1035) | 922 (759-1113) | 774 (716-893) | 1235 (1162-1257) |
+
+Until the last file was closed:
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB |
+|---|---|---|---|---|
+| `copy-read` | 395 (229-578) | 263 (199-282) | 104 (100-120) | 128 (82-182) |
+| `copy-uncached-read` | 356 (191-516) | 144 (108-226) | 70.6 (51-112) | 115 (73-326) |
+| `copy-uncached` | 545 (269-948) | 346 (266-466) | 533 (486-586) | 995 (993-1152) |
+| `copy-copyfileex` | 307 (220-442) | 183 (137-242) | 54.8 (51-73) | 101 (50-117) |
+| `copy-copyfileex-nobuffering` | 592 (417-840) | 615 (371-874) | 503 (470-536) | 1026 (982-1073) |
+
+- Flushed, the uncached variants (`copy-uncached`, `copy-copyfileex-nobuffering`) have the lower median in every set:
+  1.1-1.5x faster than their cached counterparts, `copy-read` and `copy-copyfileex`. Only `copy-uncached` at 64 KB and
+  1 MB is clear of its counterpart's range.
+- Until the last file was closed, the cached variants have the lower median in every set: 1.4-1.9x at 4 KB and 8-10x at
+  16 MB. The ranges overlap at 4 KB, and for `copy-read` and `copy-uncached` at 64 KB.
+- `copy-uncached-read`, which writes through the cache, is on the side of the cached variants in both measures.
+- At 4 KB and 64 KB the uncached variants depend on the round: round 2 of a pass took 0.5-0.75 of round 1 on average, and
+  round 1 was within 13% of the cached variants. Their medians average two levels of two samples each. The cause was not
+  measured.
+- The flushed times of the cached variants are 1.0-1.1 s at 4 KB, 64 KB and 1 MB, for 4, 32 and 64 MB of data.

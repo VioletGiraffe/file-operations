@@ -80,7 +80,7 @@ function New-BenchmarkVhdx([string]$vhdx)
 	try
 	{
 		# Fixed size: an expanding file grows wherever the host has room, and seeks within it would be measured too.
-		# 10 GB holds either volume's 8.7 GB of files.
+		# 10 GB holds a --variants subset: every Windows variant together needs 11.6 GB per volume.
 		Set-Content -Path $diskpartScript -Encoding Ascii -Value @(
 			"create vdisk file=`"$vhdx`" maximum=10240 type=fixed"
 			"select vdisk file=`"$vhdx`""
