@@ -578,7 +578,9 @@ TEST_CASE("copy executor: retries restart a fresh staging session", "[executor]"
 
 	SECTION("retry after a later-chunk disk-full failure discards partial staging and progress")
 	{
-		constexpr uint64_t chunkSize = 256;
+		constexpr uint64_t chunkSize = 1024 * 1024; // CopyFileEx reports portions of about this size whatever is asked for
+		const QByteArray largeContents = patternedContents(1'500'000);
+		writeTestFile(base % "/a.bin", largeContents);
 
 		CFaultHookScope hooks;
 		hooks.forceNativeError(Point::StagedCopy_WriteStaging_Native, diskFullCode, 1, 1);
@@ -599,7 +601,7 @@ TEST_CASE("copy executor: retries restart a fresh staging session", "[executor]"
 
 		CHECK(summary.status == CompletionStatus::Completed);
 		CHECK(summary.completedItems == 1);
-		CHECK(readFileContents(base % "/copied.bin") == contents);
+		CHECK(readFileContents(base % "/copied.bin") == largeContents);
 		CHECK(stagingFileCount(base) == 0);
 		CHECK(observedCleanupBeforeDecision);
 		CHECK(script.seenRequests.size() == 1);
@@ -610,7 +612,7 @@ TEST_CASE("copy executor: retries restart a fresh staging session", "[executor]"
 		bool sawRetryFromZero = false;
 		for (const ProgressSnapshot& snapshot : script.progress)
 		{
-			CHECK(snapshot.bytesProcessed <= static_cast<uint64_t>(contents.size()));
+			CHECK(snapshot.bytesProcessed <= static_cast<uint64_t>(largeContents.size()));
 			if (snapshot.phase != OperationPhase::Working || !snapshot.currentEntry.has_value())
 				continue;
 			if (!sawRetryFromZero && snapshot.currentEntryBytesProcessed > discardedAttemptBytes)
@@ -620,7 +622,7 @@ TEST_CASE("copy executor: retries restart a fresh staging session", "[executor]"
 		}
 		CHECK(discardedAttemptBytes > 0);
 		CHECK(sawRetryFromZero);
-		CHECK(summary.transferredBytes == static_cast<uint64_t>(contents.size()) + discardedAttemptBytes);
+		CHECK(summary.transferredBytes == static_cast<uint64_t>(largeContents.size()) + discardedAttemptBytes);
 	}
 
 	SECTION("replacement authorization does not answer a later publication failure")
@@ -674,12 +676,14 @@ TEST_CASE("copy executor: a staging preparation failure names the stage that fai
 	{
 		hooks.forceNativeError(Point::StagedCopy_CaptureMetadata_Native, accessDeniedCode);
 	}
+#ifndef _WIN32
 	SECTION("preallocation exhausting the volume")
 	{
 		hooks.forceNativeError(Point::StagedCopy_PreallocateStaging_Native, diskFullCode);
 		expectedAction = FailedAction::PrepareStagingFile;
 		expectedCategory = FileErrorCategory::NotEnoughSpace;
 	}
+#endif
 
 	OperationScript script{ .decisions = { act(DecisionAction::Skip) } };
 	const auto summary = runCopy(script, { base % "/a.bin" }, DestinationIntent::IntoDirectory, base % "/dest");
@@ -714,7 +718,9 @@ TEST_CASE("copy executor: a commit-stage failure leaves the old destination in p
 		hooks.forceNativeError(Point::StagedCopy_ApplyMetadata_Native, accessDeniedCode);
 		expectedAction = FailedAction::PreserveFileMetadata;
 	}
+#ifndef _WIN32
 	SECTION("pre-publication close") { hooks.forceNativeError(Point::StagedCopy_CloseStaging_Native, ioFailureCode); }
+#endif
 
 	OperationScript script{ .decisions = { act(DecisionAction::Replace), act(DecisionAction::Skip) } };
 	const auto summary = runCopy(script, { base % "/a.bin" }, DestinationIntent::ExactEntry, base % "/dest.bin");
@@ -745,7 +751,7 @@ TEST_CASE("copy executor: a retry after a commit-stage failure leaves no staging
 
 	// The failure point is past the whole transfer, so the abandoned attempt holds a fully staged file.
 	CFaultHookScope hooks;
-	hooks.forceNativeError(Point::StagedCopy_CloseStaging_Native, ioFailureCode);
+	hooks.forceNativeError(Point::StagedCopy_ApplyMetadata_Native, ioFailureCode);
 
 	OperationScript script{ .decisions = { act(DecisionAction::Replace), act(DecisionAction::Retry) } };
 	const auto summary = runCopy(script, { base % "/a.bin" }, DestinationIntent::ExactEntry, base % "/dest.bin");
@@ -866,6 +872,7 @@ TEST_CASE("copy executor: a collision appearing at publication re-enters resolut
 	CHECK(readFileContents(base % "/copied.bin") == contents); // Published over the raced file
 }
 
+#ifndef _WIN32 // CopyFileEx keeps other programs from writing the source
 TEST_CASE("copy executor: a source resized mid-transfer is copied at its captured size", "[executor]")
 {
 	QTemporaryDir tempDir;
@@ -877,8 +884,7 @@ TEST_CASE("copy executor: a source resized mid-transfer is copied at its capture
 	REQUIRE(QDir{}.mkpath(base % "/dest"));
 
 	// The size the copy works to is captured at the start of the file, so the mutation has to land after
-	// the transfer is underway: the checkpoint between two chunks is that point, and no source mapping is
-	// live there.
+	// the transfer is underway: the checkpoint between two chunks is that point.
 	bool sourceResized = false;
 	OperationScript script;
 
@@ -926,6 +932,7 @@ TEST_CASE("copy executor: a source resized mid-transfer is copied at its capture
 		CHECK(stagingFileCount(base % "/dest") == 0);
 	}
 }
+#endif
 
 #ifdef _WIN32
 TEST_CASE("copy executor: a directory raced into a Replace destination re-enters resolution", "[executor]")
@@ -1426,11 +1433,17 @@ TEST_CASE("copy executor: a failed staging cleanup is a warning, not a failure",
 	REQUIRE(QDir{}.mkpath(base % "/dest"));
 
 	CFaultHookScope hooks;
-	FailedAction expectedPrimaryAction = FailedAction::WriteDestination;
+	FailedAction expectedPrimaryAction = FailedAction::PreserveFileMetadata;
 	FileErrorCategory expectedPrimaryCategory = FileErrorCategory::IoFailure;
-	SECTION("after staging begins")
+	SECTION("after the transfer")
+	{
+		hooks.forceNativeError(Point::StagedCopy_ApplyMetadata_Native, ioFailureCode);
+	}
+#ifndef _WIN32 // CopyFileEx itself removes the file of a failed transfer
+	SECTION("during the transfer")
 	{
 		hooks.forceNativeError(Point::StagedCopy_WriteStaging_Native, ioFailureCode);
+		expectedPrimaryAction = FailedAction::WriteDestination;
 	}
 	SECTION("while staging begins")
 	{
@@ -1438,6 +1451,7 @@ TEST_CASE("copy executor: a failed staging cleanup is a warning, not a failure",
 		expectedPrimaryAction = FailedAction::PrepareStagingFile;
 		expectedPrimaryCategory = FileErrorCategory::PermissionDenied;
 	}
+#endif
 	// Not a PermissionDenied-class code: that one the cleanup remediates (make writable, retry) and succeeds.
 	hooks.forceNativeError(Point::StagedCopy_RemoveStaging_Native, ioFailureCode);
 

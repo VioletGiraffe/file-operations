@@ -12,7 +12,8 @@ Variants, defined in the benchmark's source:
 - `-1m` / `-8m` - the chunk size of a compare; every copy by reading uses 8 MB chunks.
 - `-parallel` - a background thread reads the second file.
 - `copy-uncached-read` - reads uncached and writes through the cache.
-- `copy-staged` - the engine's `CStagedFileCopy`, run as for a new file.
+- `copy-staged` - the engine's `CStagedFileCopy`, run as for a new file. It read through a memory mapping and wrote through
+  the cache in every run before "The staged copy with CopyFileEx".
 - `copy-copyfileex` - `CopyFileEx`; `-nobuffering` with `COPY_FILE_NO_BUFFERING`.
 
 ## Setup
@@ -236,3 +237,34 @@ each of 2 passes. Cells: median ms, pass 1 / pass 2.
 
 - A new pair of buffers per pair costs 8-31% of the time: most at 1 MB.
 - `compare-engine` is within 2% of `compare-uncached-8m` from 1 MB up, and up to 7% slower at 4 KB and 64 KB.
+
+## The staged copy with CopyFileEx
+
+`copy-staged` before and after `CStagedFileCopy` moved from a mapped read with cached writes to `CopyFileEx`, cached below
+512 KB. The separate-drives setup, one later session, 2 passes of 2 rounds. The other three variants did not change:
+they show the drift between the sessions.
+
+Until the destination volume is flushed, earlier / now (spread now):
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `copy-staged` | 270 / 358 (21%) | 232 / 214 (14%) | 130 / 89.9 (22%) | 191 / 66.7 (33%) | 718 / 202 (9%) |
+| `copy-read` | 202 / 244 (22%) | 131 / 143 (27%) | 98.7 / 101 (14%) | 133 / 137 (18%) | 426 / 440 (21%) |
+| `copy-copyfileex` | 240 / 277 (9%) | 155 / 159 (12%) | 79.3 / 99.8 (12%) | 117 / 118 (3%) | 416 / 375 (1%) |
+| `copy-copyfileex-nobuffering` | 263 / 270 (7%) | 149 / 149 (12%) | 87.6 / 80.8 (12%) | 72.3 / 66.8 (38%) | 209 / 200 (4%) |
+
+Until the last file was closed, earlier / now (spread now):
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `copy-staged` | 221 / 316 (14%) | 205 / 193 (19%) | 89.3 / 83.1 (14%) | 129 / 59.2 (40%) | 498 / 195 (8%) |
+| `copy-read` | 177 / 205 (19%) | 98.8 / 110 (23%) | 58.9 / 67.2 (8%) | 72.1 / 77.6 (32%) | 213 / 223 (39%) |
+| `copy-copyfileex` | 201 / 241 (8%) | 121 / 135 (21%) | 46.8 / 71.4 (13%) | 51.4 / 57.8 (6%) | 195 / 162 (2%) |
+| `copy-copyfileex-nobuffering` | 239 / 259 (7%) | 133 / 140 (11%) | 69.4 / 71.1 (11%) | 59.0 / 57.4 (44%) | 190 / 192 (6%) |
+
+- `copy-staged`, flushed, takes 0.28 of its earlier time at 512 MB, 0.35 at 16 MB and 0.69 at 1 MB. The unchanged variants
+  drifted 0.90-1.26 there.
+- At 64 KB it takes 0.92 of its earlier time, and the unchanged variants 0.99-1.09.
+- At 4 KB it takes 1.33 of its earlier time, and the unchanged variants 1.03-1.21. In the same session it takes 1.3 times as
+  long as `copy-copyfileex`, which has no staging name, metadata or rename.
+- `copy-staged` does not grow the system cache from 1 MB up.

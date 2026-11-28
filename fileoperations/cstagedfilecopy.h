@@ -5,15 +5,33 @@
 
 // Submodule includes
 #include "file.hpp" // thin_io
+#include "uncached_io.hpp" // thin_io
 
 
+#include <cstddef>
 #include <expected>
+#include <functional>
 #include <optional>
+#include <stdint.h>
 
-struct StagedCopyBeginFailure
+// The memory files are copied through, for many copies: allocated by the first that needs it.
+// Not used on Windows, where CopyFileEx chooses the portions.
+class CTransferBuffer
 {
-	FailureDetails primaryFailure;
-	std::optional<FailureDetails> cleanupFailure;
+public:
+	explicit CTransferBuffer(const uint64_t size) noexcept : _size{ thin_io::uncached_io_size(size) } {}
+
+	[[nodiscard]] uint64_t size() const noexcept { return _size; }
+	[[nodiscard]] std::byte* data()
+	{
+		if (!_buffer)
+			_buffer = thin_io::make_uncached_io_buffer(static_cast<size_t>(_size));
+		return _buffer.get();
+	}
+
+private:
+	const uint64_t _size;
+	thin_io::uncached_io_buffer _buffer;
 };
 
 // One staged copy of one regular file, or of a materialized file link's target: an exclusively created,
@@ -23,11 +41,19 @@ struct StagedCopyBeginFailure
 class CStagedFileCopy
 {
 public:
-	// Opens the source (following a link - the opened target then supplies both bytes and metadata),
-	// captures required metadata from that handle, exclusively creates the staging sibling, fixes its
-	// logical size, and best-effort preallocates. If cleanup after a preparation failure also fails, both
-	// failures are returned so policy remains based on the primary one and cleanup is reported separately.
-	[[nodiscard]] static std::expected<CStagedFileCopy, StagedCopyBeginFailure> begin(CEntryPath source, CEntryPath destination);
+	enum class TransferResult
+	{
+		Transferred,
+		Cancelled
+	};
+
+	// Receives the contents copied since the previous call: first 0, once the staging file exists. False cancels.
+	// Windows: runs inside CopyFileEx.
+	using ProgressCallback = std::function<bool (uint64_t bytesCopied)>;
+
+	// Opens the source (following a link) and captures the required metadata and the size from that handle.
+	// POSIX: the same handle supplies the contents. Windows: CopyFileEx opens the source again by its path.
+	[[nodiscard]] static std::expected<CStagedFileCopy, FailureDetails> begin(CEntryPath source, CEntryPath destination);
 
 	CStagedFileCopy(CStagedFileCopy&& other) noexcept;
 	CStagedFileCopy(const CStagedFileCopy&) = delete;
@@ -35,12 +61,13 @@ public:
 	CStagedFileCopy& operator=(CStagedFileCopy&&) = delete;
 	~CStagedFileCopy();
 
-	// Transfers at most maxBytes more source bytes into the staging file; see CopyChunkResult.
-	[[nodiscard]] std::expected<CopyChunkResult, FailureDetails> writeNext(uint64_t maxBytes);
+	// Exclusively creates the staging sibling and copies the contents into it. Called once.
+	// POSIX: at most the captured size, with the staging file's size fixed and its space best-effort preallocated first.
+	[[nodiscard]] std::expected<TransferResult, FailureDetails> transfer(CTransferBuffer& buffer, const ProgressCallback& onProgress);
 
-	// Flushes per the durability policy, applies the captured metadata through the staging handle, closes
-	// it, and publishes the staging file as the destination entry. The publishing rename is the last
-	// action, so the only two outcomes are failure-before-publication and successful publication.
+	// Flushes per the durability policy, applies the captured metadata, and publishes the staging file as the
+	// destination entry. The publishing rename is the last action, so the only two outcomes are
+	// failure-before-publication and successful publication.
 	[[nodiscard]] std::expected<void, FailureDetails> commit(ReplacementMode replacement, CommitDurability durability);
 
 	// Removes the staging data of a not-yet-published session; reports what could not be cleaned up.
@@ -48,15 +75,21 @@ public:
 	[[nodiscard]] std::expected<void, FailureDetails> abort();
 
 private:
-	CStagedFileCopy(CEntryPath source, CEntryPath destination, CEntryPath stagingPath, thin_io::file sourceFile, thin_io::file stagingFile,
-					const thin_io::entry_times& sourceTimes, thin_io::file_permissions sourcePermissions, uint64_t sourceSize) noexcept;
+	CStagedFileCopy(CEntryPath source, CEntryPath destination, const thin_io::entry_times& sourceTimes, thin_io::file_permissions sourcePermissions,
+					uint64_t sourceSize) noexcept;
 
-	[[nodiscard]] static std::optional<NativeErrorCode> discardStagingFile(thin_io::file& stagingFile, const CEntryPath& stagingPath);
+#ifdef _WIN32
+	[[nodiscard]] std::expected<void, FailureDetails> flushStagingFile();
+#else
+	[[nodiscard]] std::expected<void, FailureDetails> createStagingFile();
+	[[nodiscard]] std::expected<void, FailureDetails> readSource(std::byte* data, uint64_t offset, uint64_t length);
+	[[nodiscard]] std::expected<void, FailureDetails> writeStaging(std::byte* data, uint64_t offset, uint64_t length);
+#endif
 	[[nodiscard]] static std::optional<NativeErrorCode> removeStagingFile(const CEntryPath& stagingPath);
 
 	enum class State
 	{
-		Transferring,
+		Opened,
 		ReadyToCommit,
 		Committed,
 		Aborted,
@@ -65,12 +98,15 @@ private:
 
 	CEntryPath _sourcePath;
 	CEntryPath _destinationPath;
-	CEntryPath _stagingPath;
+	std::optional<CEntryPath> _stagingPath; // Set while the staging file may exist
+#ifndef _WIN32
 	thin_io::file _sourceFile;
 	thin_io::file _stagingFile;
+	bool _sourceUncached = false;
+	bool _stagingUncached = false;
+#endif
 	thin_io::entry_times _sourceTimes; // Access time already cleared: it is never transferred
 	thin_io::file_permissions _sourcePermissions;
 	uint64_t _sourceSize = 0;
-	uint64_t _bytesTransferred = 0;
-	State _state = State::Transferring;
+	State _state = State::Opened;
 };

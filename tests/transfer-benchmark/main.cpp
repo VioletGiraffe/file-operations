@@ -324,20 +324,14 @@ static void copyByReading(const QString& source, const QString& destination, con
 }
 
 // The engine's copy of a new file: published by renaming the staging file, unflushed
-static void copyStaged(const QString& source, const QString& destination)
+static void copyStaged(const QString& source, const QString& destination, CTransferBuffer& buffer)
 {
 	auto session = CStagedFileCopy::begin(entryPath(source), entryPath(destination));
 	if (!session)
-		fail(session.error().primaryFailure);
+		fail(session.error());
 
-	for (;;)
-	{
-		const auto chunk = session->writeNext(copyChunkSize);
-		if (!chunk)
-			fail(chunk.error());
-		if (chunk->readyToCommit)
-			break;
-	}
+	if (const auto transferred = session->transfer(buffer, [](uint64_t) { return true; }); !transferred)
+		fail(transferred.error());
 
 	if (const auto committed = session->commit(ReplacementMode::RequireAbsent, CommitDurability::NoFlush); !committed)
 		fail(committed.error());
@@ -489,7 +483,9 @@ struct Variant
 	addCompare("compare-uncached-8m", 8ull << 20, CacheMode::NoOsCaching, false);
 	addCompare("compare-uncached-8m-parallel", 8ull << 20, CacheMode::NoOsCaching, true);
 
-	variants.push_back({ "copy-staged", Kind::Copy, false, {}, copyStaged });
+	variants.push_back({ "copy-staged", Kind::Copy, false, {}, [buffer = std::make_shared<CTransferBuffer>(copyChunkSize)](const QString& source, const QString& destination) {
+		copyStaged(source, destination, *buffer);
+	} });
 
 	const auto addCopy = [&variants](const char* name, const CacheMode readMode, const CacheMode writeMode) {
 		auto buffer = std::make_shared<thin_io::uncached_io_buffer>(thin_io::make_uncached_io_buffer(static_cast<size_t>(copyChunkSize)));

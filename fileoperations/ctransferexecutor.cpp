@@ -2,7 +2,6 @@
 
 #include "cfilesystemmutator.h"
 #include "coperationexecutioncontext.h"
-#include "cstagedfilecopy.h"
 #include "linkcopy.h"
 
 
@@ -139,7 +138,7 @@ bool hasUnansweredRow(const ConflictPlan& plan)
 
 CTransferExecutor::CTransferExecutor(COperationExecutionContext& context, const uint64_t transferChunkSize) noexcept
 	: _context{ context }
-	, _transferChunkSize{ transferChunkSize }
+	, _transferBuffer{ transferChunkSize }
 {
 	assert_debug_only(transferChunkSize > 0);
 }
@@ -1112,44 +1111,24 @@ std::optional<NodeOutcome> CTransferExecutor::stagedFileTransferWithPolicy(const
 
 		auto session = CStagedFileCopy::begin(source.path, destination);
 		if (!session)
-		{
-			auto beginFailure = mv(session.error());
-			failure = mv(beginFailure.primaryFailure);
-			if (beginFailure.cleanupFailure)
-				_context.recordWarning(OperationDiagnostic{ mv(*beginFailure.cleanupFailure), source, {} });
-		}
+			failure = mv(session.error());
 		else
 		{
-			bool transferFailed = false;
-			for (;;)
-			{
-				if (!_context.checkpoint())
+			const auto transferred = session->transfer(_transferBuffer, [this](const uint64_t bytesCopied) {
+				if (bytesCopied != 0)
 				{
-					abortStagedSession(*session, source);
-					_context.progress().currentEntryAbandoned();
-					return NodeOutcome::Cancelled;
-				}
-
-				auto chunk = session->writeNext(_transferChunkSize);
-				if (!chunk)
-				{
-					failure = mv(chunk.error());
-					transferFailed = true;
-					break;
-				}
-				if (chunk->bytesWritten != 0)
-				{
-					_context.progress().fileTransferAdvanced(chunk->bytesWritten);
-					_context.addTransferredBytes(chunk->bytesWritten);
+					_context.progress().fileTransferAdvanced(bytesCopied);
+					_context.addTransferredBytes(bytesCopied);
 					_context.publishProgressSnapshot();
 				}
-				if (chunk->readyToCommit)
-					break;
-			}
+				return _context.checkpoint();
+			});
 
-			if (!transferFailed)
+			if (!transferred)
+				failure = transferred.error();
+			else
 			{
-				if (!_context.checkpoint())
+				if (*transferred == CStagedFileCopy::TransferResult::Cancelled || !_context.checkpoint())
 				{
 					abortStagedSession(*session, source);
 					_context.progress().currentEntryAbandoned();

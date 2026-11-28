@@ -47,13 +47,13 @@ enum class Point : uint32_t
 
 	// CStagedFileCopy lifecycle boundaries, in lifecycle order, immediately before the corresponding native call.
 	StagedCopy_CaptureMetadata_Native,
-	StagedCopy_CreateStaging_Native,
-	StagedCopy_ResizeStaging_Native,
-	StagedCopy_PreallocateStaging_Native,
-	StagedCopy_WriteStaging_Native,
+	StagedCopy_CreateStaging_Native, // Windows: immediately before CopyFileEx, which creates the file
+	StagedCopy_ResizeStaging_Native, // POSIX only
+	StagedCopy_PreallocateStaging_Native, // POSIX only
+	StagedCopy_WriteStaging_Native, // Windows: at each CopyFileEx progress report, before it copies more
 	StagedCopy_FlushStaging_Native,
 	StagedCopy_ApplyMetadata_Native,
-	StagedCopy_CloseStaging_Native,
+	StagedCopy_CloseStaging_Native, // POSIX only
 	StagedCopy_RemoveStaging_Native,
 
 	PointCount_ // Not a point - registry size marker.

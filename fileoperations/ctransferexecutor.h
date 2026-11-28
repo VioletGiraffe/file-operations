@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cstagedfilecopy.h"
 #include "destinationresolver.h"
 #include "sourcetreebuilder.h"
 
@@ -13,7 +14,6 @@
 
 class CNameClaims;
 class COperationExecutionContext;
-class CStagedFileCopy;
 
 // The synchronous recursive transfer executor for copy and move. Runs entirely on the caller's thread; all
 // environment interaction - checkpoints, decisions, progress, diagnostics - goes through the execution context.
@@ -170,7 +170,7 @@ private:
 	void accountRenamedSubtree(const SourceNode& node);
 
 	COperationExecutionContext& _context;
-	const uint64_t _transferChunkSize;
+	CTransferBuffer _transferBuffer;
 
 	TransferKind _requestKind = TransferKind::Copy;
 	LinkTransferMode _linkMode = LinkTransferMode::CopyLinks;

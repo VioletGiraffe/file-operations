@@ -181,6 +181,7 @@ QString fileOperationFailedActionText(const FailedAction action)
 	case ReadSource: return QObject::tr("Reading the source file");
 	case CreateDestinationDirectory: return QObject::tr("Creating the destination folder");
 	case PrepareStagingFile: return QObject::tr("Creating the temporary destination file");
+	case CopyContents: return QObject::tr("Copying the file's contents");
 	case WriteDestination: return QObject::tr("Writing the destination file");
 	case PreserveFileMetadata: return QObject::tr("Preserving the file's attributes");
 	case PublishDestination: return QObject::tr("Finalizing the destination file");

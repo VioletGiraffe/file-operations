@@ -53,6 +53,7 @@ enum class FailedAction
 	ReadSource,
 	CreateDestinationDirectory,
 	PrepareStagingFile,
+	CopyContents, // Windows: CopyFileEx does not tell which file failed
 	WriteDestination,
 	PreserveFileMetadata,
 	PublishDestination,
@@ -120,14 +121,6 @@ enum class CommitDurability
 {
 	NoFlush,           // Fresh copy: the source still exists, so a crash at worst means re-running the copy
 	FlushBeforePublish // Move or authorized replacement: publication (then source removal) destroys the only other copy
-};
-
-// One writeNext() step. bytesWritten may be less than requested - partial writes are normal and the next
-// call continues; readyToCommit reports that every source byte is staged.
-struct CopyChunkResult
-{
-	uint64_t bytesWritten;
-	bool readyToCommit;
 };
 
 enum class DirectoryCreationOutcome

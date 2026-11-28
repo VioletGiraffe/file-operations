@@ -30,6 +30,14 @@ Important boundaries:
    cleanup.
 3. Staged copy publishes by rename after contents and required metadata are ready. Cancellation is honored before
    publication; publication and committed source cleanup are not interruptible.
+   - Windows copies the contents with `CopyFileEx`, uncached from 512 KB up. It also copies alternate data streams,
+     keeps other programs from starting to write the source meanwhile, and does not tell which file failed.
+     When a program that already had the source open shortens it, `CopyFileEx` succeeds with a copy of the old size, the
+     rest zeros; only the last progress report tells. `transfer()` fails such a copy.
+   - POSIX copies with its own loop: uncached reads, and uncached writes from 512 KB up, where the filesystem allows them.
+   - Pausing and cancelling run in `CopyFileEx`'s progress callback. That it may block and runs on the calling thread is
+     undocumented; blocking it for 30 minutes worked on local NTFS.
+   - The measurements: [transfer-performance.md](transfer-performance.md).
 4. Links:
    - Delete and same-filesystem move act on link entries.
    - Copy and cross-device move recreate a link as itself, storing the same target, never re-resolved.
@@ -73,6 +81,8 @@ Known defects:
 - Same-entry detection (`checkSameEntry`) compares a volume serial number plus a file ID. Two volumes cloned from one
   image share both, so an entry and its counterpart on the other volume compare as one entry. A copy or move between
   them reports such an item as already satisfied and transfers nothing.
+- On Windows, a source replaced by another file between reading its metadata and copying it gives a copy with the new
+  file's contents and the old one's times and attributes: `CopyFileEx` opens the source again by its path. Accepted.
 - On FAT32, a copied file can keep the creation time of a file recently deleted under the same name. Windows
   filesystem tunnelling applies it when the staged copy is renamed to its final name, and on FAT32 it also matches a
   name deleted in another, since removed directory.
