@@ -1,0 +1,136 @@
+# Transfer performance
+
+Measured cost of comparing and copying files each way they can be read and written, from `transfer_benchmark`; how to
+run it: [testing.md](testing.md), "Transfer benchmark". Figures are milliseconds for a whole set, cold, the medians of 4
+samples: 2 passes of 2 rounds. The spread in brackets is (max - min) / median. MB/s is one side of the 512 MB set.
+
+Variants, defined in the benchmark's source:
+- `compare-mapped` - memory-mapped: the method `compareFileContents()` uses.
+- `-read` - in chunks through the system cache; `-uncached` - `sys_cache_mode::NoOsCaching`, sector-aligned.
+- `-1m` / `-8m` - the chunk size of a compare; every copy by reading uses 8 MB chunks.
+- `-parallel` - a background thread reads the second file.
+- `copy-uncached-read` - reads uncached and writes through the cache.
+- `copy-staged` - the engine's `CStagedFileCopy`, run as for a new file.
+- `copy-copyfileex` - `CopyFileEx`; `-nobuffering` with `COPY_FILE_NO_BUFFERING`.
+
+## Setup
+
+| | Separate drives | Same drive |
+|---|---|---|
+| CPU | Core i5-12600K: 6 P-cores, 4 E-cores; the benchmark pins itself to the P-cores | same |
+| Source volume | 10 GB fixed VHDX, NTFS, on a WD PC SN720 512 GB NVMe SSD | same |
+| Destination volume | 10 GB fixed VHDX, NTFS, on a Lexar ARES 2 TB NVMe SSD | 10 GB fixed VHDX, NTFS, on the source's SN720 |
+| OS | Windows 11 23H2; the SN720 also holds the system's temporary folder | same |
+| Toolchain | MSVC v145, Qt 6.12.1, LTO | same |
+| Commit | fca0745 | same |
+| File sets | 4 KB: 1,024 files; 64 KB: 512; 1 MB: 64; 16 MB: 8; 512 MB: 1 | same |
+
+## Compare
+
+Separate drives:
+
+| Compare | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB | MB/s, 512 MB |
+|---|---|---|---|---|---|---|
+| `compare-mapped` | 236 (8%) | 269 (49%) | 136 (2%) | 259 (30%) | 938 (4%) | 546 |
+| `compare-read-1m` | 241 (12%) | 133 (15%) | 91.9 (14%) | 76.8 (1%) | 278 (1%) | 1844 |
+| `compare-read-8m` | 218 (17%) | 138 (6%) | 92.7 (2%) | 97.3 (7%) | 231 (3%) | 2219 |
+| `compare-uncached-1m` | 219 (3%) | 134 (12%) | 76.0 (10%) | 135 (6%) | 537 (12%) | 953 |
+| `compare-uncached-8m` | 205 (6%) | 160 (18%) | 76.9 (16%) | 100 (9%) | 381 (4%) | 1343 |
+| `compare-uncached-8m-parallel` | 152 (7%) | 105 (11%) | 45.1 (32%) | 55.1 (7%) | 209 (13%) | 2450 |
+
+Same drive:
+
+| Compare | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB | MB/s, 512 MB |
+|---|---|---|---|---|---|---|
+| `compare-mapped` | 462 (2%) | 329 (7%) | 141 (7%) | 267 (6%) | 1061 (1%) | 482 |
+| `compare-read-1m` | 456 (25%) | 219 (23%) | 105 (11%) | 100 (4%) | 345 (2%) | 1484 |
+| `compare-read-8m` | 379 (9%) | 231 (16%) | 106 (5%) | 117 (5%) | 314 (1%) | 1632 |
+| `compare-uncached-1m` | 394 (29%) | 219 (4%) | 81.4 (14%) | 153 (11%) | 622 (5%) | 823 |
+| `compare-uncached-8m` | 456 (35%) | 219 (6%) | 82.3 (10%) | 103 (2%) | 403 (1%) | 1270 |
+| `compare-uncached-8m-parallel` | 505 (28%) | 168 (6%) | 71.2 (4%) | 97.5 (2%) | 383 (1%) | 1337 |
+
+Warm: the cached variants reading the same set again at once, separate drives / same drive:
+
+| Compare | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `compare-mapped` | 28.5 / 28.9 | 32.0 / 33.7 | 35.8 / 37.0 | 71.4 / 71.4 | 280 / 287 |
+| `compare-read-1m` | 16.6 / 16.9 | 11.8 / 12.1 | 10.2 / 10.2 | 33.7 / 33.7 | 134 / 138 |
+| `compare-read-8m` | 16.8 / 16.9 | 12.1 / 12.9 | 10.1 / 10.2 | 36.7 / 38.0 | 162 / 165 |
+
+## Copy
+
+A copy's time runs until the destination volume is flushed. Separate drives:
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB | MB/s, 512 MB |
+|---|---|---|---|---|---|---|
+| `copy-staged` | 270 (11%) | 232 (15%) | 130 (19%) | 191 (16%) | 718 (12%) | 713 |
+| `copy-read` | 202 (6%) | 131 (17%) | 98.7 (14%) | 133 (3%) | 426 (2%) | 1201 |
+| `copy-uncached-read` | 212 (7%) | 122 (5%) | 80.0 (20%) | 131 (12%) | 499 (2%) | 1027 |
+| `copy-uncached` | 220 (13%) | 127 (11%) | 78.3 (20%) | 94.3 (12%) | 373 (5%) | 1373 |
+| `copy-copyfileex` | 240 (19%) | 155 (43%) | 79.3 (10%) | 117 (9%) | 416 (4%) | 1230 |
+| `copy-copyfileex-nobuffering` | 263 (7%) | 149 (17%) | 87.6 (29%) | 72.3 (23%) | 209 (9%) | 2446 |
+
+Same drive:
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB | MB/s, 512 MB |
+|---|---|---|---|---|---|---|
+| `copy-staged` | 264 (13%) | 222 (25%) | 145 (36%) | 222 (39%) | 1097 (39%) | 467 |
+| `copy-read` | 211 (16%) | 126 (17%) | 104 (15%) | 147 (69%) | 596 (51%) | 859 |
+| `copy-uncached-read` | 208 (16%) | 135 (36%) | 93.4 (15%) | 140 (5%) | 533 (3%) | 961 |
+| `copy-uncached` | 235 (24%) | 157 (22%) | 99.8 (25%) | 120 (8%) | 522 (44%) | 980 |
+| `copy-copyfileex` | 251 (10%) | 167 (29%) | 154 (8%) | 119 (8%) | 617 (63%) | 830 |
+| `copy-copyfileex-nobuffering` | 263 (12%) | 164 (19%) | 93.8 (47%) | 136 (73%) | 460 (62%) | 1114 |
+
+Until the last file was closed, separate drives / same drive:
+
+| Copy | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `copy-staged` | 221 / 239 | 205 / 184 | 89.3 / 103 | 129 / 153 | 498 / 604 |
+| `copy-read` | 177 / 188 | 98.8 / 102 | 58.9 / 68.1 | 72.1 / 80.3 | 213 / 225 |
+| `copy-uncached-read` | 175 / 192 | 97.2 / 99.5 | 52.4 / 62.3 | 71.0 / 73.3 | 284 / 299 |
+| `copy-uncached` | 198 / 229 | 118 / 139 | 59.5 / 87.1 | 86.4 / 109 | 352 / 512 |
+| `copy-copyfileex` | 201 / 231 | 121 / 128 | 46.8 / 71.5 | 51.4 / 57.7 | 195 / 199 |
+| `copy-copyfileex-nobuffering` | 239 / 247 | 133 / 145 | 69.4 / 75.5 | 59.0 / 127 | 190 / 455 |
+
+## System cache growth
+
+MB, separate drives. The same-drive run differs by at most 5.5 MB in any cell.
+
+| Variant | 4 KB | 64 KB | 1 MB | 16 MB | 512 MB |
+|---|---|---|---|---|---|
+| `compare-mapped` | 10 | 65 | 128 | 256 | 1024 |
+| `compare-read-1m` | 10 | 65 | 128 | 256 | 1024 |
+| `compare-read-8m` | 10 | 65 | 128 | 256 | 1024 |
+| `compare-uncached-1m` | 2 | 1 | 0 | 0 | 0 |
+| `compare-uncached-8m` | 2 | 1 | 0 | 0 | 0 |
+| `compare-uncached-8m-parallel` | 2 | 1 | 0 | 0 | 0 |
+| `copy-staged` | 16 | 64 | 128 | 256 | 1024 |
+| `copy-read` | 11 | 64 | 128 | 256 | 1024 |
+| `copy-uncached-read` | 7 | 32 | 64 | 128 | 512 |
+| `copy-uncached` | 2 | 2 | 0 | 0 | 0 |
+| `copy-copyfileex` | 10 | 64 | 128 | 256 | 1024 |
+| `copy-copyfileex-nobuffering` | 2 | 1 | 0 | 0 | 0 |
+
+## Findings
+
+- The cold samples are cold: every cached compare ran at least 1.4x faster warm than cold, in every set of both runs.
+  The smallest gap, `compare-read-8m` at 512 MB on separate drives, grew the cache by both files' 1024 MB while timed cold.
+- Compare, separate drives: `compare-uncached-8m-parallel` is the fastest in every set. At 512 MB it is 4.5x faster
+  than `compare-mapped` and 1.1x faster than `compare-read-8m`, the fastest cached variant.
+- Compare, same drive: `compare-uncached-8m-parallel` is the fastest at 64 KB, 1 MB and 16 MB, by 1.3x, 1.14x and 1.03x.
+  At 4 KB and 512 MB `compare-read-8m` is the fastest, at 512 MB by 1.2x.
+- Compare, both runs: `compare-mapped` is the slowest from 64 KB up, 3.4-4.5x slower than the fastest variant at 512 MB.
+- Moving the compared copy to the source's drive slows `compare-uncached-8m-parallel` 1.6-1.8x from 1 MB up, and
+  `compare-mapped` by 3-13%.
+- The 4 KB set takes 152-505 ms for every compare and 202-270 ms for every copy. Its same-drive compares spread up to 35%.
+- Copy: `copy-staged` is the slowest in every set of both runs, except the same-drive 1 MB set, where `copy-copyfileex`
+  is slower: 154 ms against 145. At 512 MB it is 3.4x slower than `copy-copyfileex-nobuffering` on separate drives, and
+  2.4x on the same drive.
+- Copy, separate drives: `copy-copyfileex-nobuffering` is the fastest at 16 MB and 512 MB, 1.3x and 1.8x faster than the
+  next variant, `copy-uncached`. At 1 MB the variants other than `copy-staged` take 78-99 ms.
+- Copy, same drive: `copy-copyfileex-nobuffering` has the best median at 512 MB. Most copies of 16 MB and 512 MB spread
+  39-73% there, so 4 samples do not rank the variants other than `copy-staged`.
+- `copy-uncached` and `copy-copyfileex-nobuffering` close their last file at 91-99% of their total time at 512 MB:
+  little is left to flush. `copy-read` and `copy-copyfileex` close it at 32-50%.
+- The fully uncached variants grow the system cache by at most 5 MB in any set. Every other variant grows it by about
+  the bytes it reads or writes through the cache: both sides for a cached compare or copy, one side for `copy-uncached-read`.

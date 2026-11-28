@@ -81,4 +81,5 @@ paths. A host repository's `../global.pri` supplies the compiler settings when p
 - [doc/architecture.md](doc/architecture.md): the engine's design, its threading and path model, the dialogs, scanning
   and comparison.
 - [doc/testing.md](doc/testing.md): the suites, how to run them, and the coverage that needs special volumes.
+- [doc/transfer-performance.md](doc/transfer-performance.md): measured costs of each way to compare and copy files.
 - [doc/coding-style.md](doc/coding-style.md): authoring rules, including the mandatory review after concurrency changes.

@@ -67,6 +67,7 @@ Coverage that needs a filesystem capability is skipped where it is absent, and r
 written: memory-mapped as `compareFileContents()` does, in chunks through the system cache, and uncached
 (`sys_cache_mode::NoOsCaching`, sector-aligned). Copies also run through the engine's `CStagedFileCopy` and, on
 Windows, `CopyFileEx` with and without `COPY_FILE_NO_BUFFERING`. It reports how much the system cache grows by each.
+The results: [transfer-performance.md](transfer-performance.md).
 `tests.pro` builds it, keeping a host's LTO; the test scripts never run it. `--help` lists the options.
 
 - Five file sets, from 1,024 files of 4 KB to one of 512 MB, 740 MB per variant. `--variants` and `--sets` time a subset;
