@@ -15,13 +15,13 @@ static CEntryPath parsed(const QString& text)
 
 static void requireParsesTo(const QString& input, const QString& expected)
 {
-	INFO("input: " << input.toStdString());
+	INFO("input: " << input);
 	CHECK(parsed(input).value() == expected);
 }
 
 static void requireRejected(const QString& input)
 {
-	INFO("input: " << input.toStdString());
+	INFO("input: " << input);
 	CHECK(!parseOperationPath(input).has_value());
 }
 

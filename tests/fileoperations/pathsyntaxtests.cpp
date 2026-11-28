@@ -6,14 +6,14 @@
 
 static void requireNormalizesTo(const QString& input, const QString& expected)
 {
-	INFO("input: " << input.toStdString());
+	INFO("input: " << input);
 	CHECK(normalizedAbsolutePath(input) == expected);
 	CHECK(normalizedAbsolutePath(expected) == expected); // Idempotent
 }
 
 static void requireNotAbsolute(const QString& input)
 {
-	INFO("input: " << input.toStdString());
+	INFO("input: " << input);
 	CHECK(absoluteRootLength(input) == 0);
 	CHECK(normalizedAbsolutePath(input).isEmpty());
 	CHECK_FALSE(isRootPath(input));

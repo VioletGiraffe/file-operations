@@ -75,7 +75,7 @@ TEST_CASE("checkNewEntryName: Windows refuses native-forbidden characters", "[ne
 	for (const QString& name : { QStringLiteral("a:b"), QStringLiteral("a<b"), QStringLiteral("a>b"), QStringLiteral("a\"b"),
 		QStringLiteral("a|b"), QStringLiteral("a?b"), QStringLiteral("a*b") })
 	{
-		INFO("name: " << name.toStdString());
+		INFO("name: " << name);
 		CHECK(checkNewEntryName(name) == NameRejection::InvalidCharacter);
 	}
 
@@ -92,14 +92,14 @@ TEST_CASE("checkNewEntryName: Windows refuses reserved device names with any ext
 		QStringLiteral("COM¹"), QStringLiteral("com².txt"), QStringLiteral("LPT³"), QStringLiteral("CON .log"), QStringLiteral("nul  .txt"),
 		QStringLiteral("COM0"), QStringLiteral("lpt0.txt") })
 	{
-		INFO("name: " << name.toStdString());
+		INFO("name: " << name);
 		CHECK(checkNewEntryName(name) == NameRejection::ReservedDeviceName);
 	}
 
 	for (const QString& name : { QStringLiteral("CONSOLE"), QStringLiteral("NUL_name"), QStringLiteral("COM10"), QStringLiteral("LPT10"),
 		QStringLiteral("COM⁴"), QStringLiteral(" CON.txt") })
 	{
-		INFO("name: " << name.toStdString());
+		INFO("name: " << name);
 		CHECK(checkNewEntryName(name) == NameRejection::None);
 	}
 }
@@ -123,7 +123,7 @@ TEST_CASE("checkNewEntryName: portable rules are the Windows rules on every plat
 
 	for (const QString& name : { QStringLiteral("a:b"), QStringLiteral("a?b"), QStringLiteral("a*b"), QStringLiteral("a|b") })
 	{
-		INFO("name: " << name.toStdString());
+		INFO("name: " << name);
 		CHECK(checkPortable(name) == NameRejection::InvalidCharacter);
 	}
 	CHECK(checkPortable(QStringLiteral("a\\b")) == NameRejection::Separator);

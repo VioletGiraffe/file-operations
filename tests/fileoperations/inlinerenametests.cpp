@@ -59,7 +59,7 @@ TEST_CASE("inline rename: no-op and straight rename", "[inlinerename]")
 		// "   " is refused as entered, never trimmed into the empty name.
 		for (const QString& bad : { QString{}, QStringLiteral("a/b.bin"), QStringLiteral(".."), QStringLiteral("."), QStringLiteral("   ") })
 		{
-			INFO("name: '" << bad.toStdString() << "'");
+			INFO("name: '" << bad << "'");
 			CHECK(inlineRename(ep(base % "/file.bin"), bad, InlineRenameReplacement::Ask).status == InlineRenameStatus::RejectedInvalidName);
 		}
 		// The reason travels with the rejection, so the caller can say which rule the name broke.

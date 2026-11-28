@@ -146,7 +146,7 @@ void triggerSelectionMenuEntry(CConflictListDialog& dialog, const QString& text)
 			return;
 		}
 	}
-	FAIL("No selection menu entry named " + text.toStdString());
+	FAIL("No selection menu entry named " << text);
 }
 
 // Runs the real modal loop; the interaction is queued so it executes inside exec().

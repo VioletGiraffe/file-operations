@@ -4,7 +4,6 @@
 
 // test_utils
 #include "crandomdatagenerator.h"
-#include "qt_helpers.hpp"
 
 
 // Submodule includes
@@ -17,6 +16,7 @@ DISABLE_COMPILER_WARNINGS
 #include "qtcore_helpers/catch_qt.hpp" // qtutils
 RESTORE_COMPILER_WARNINGS
 
+#include <iostream>
 #include <random>
 
 uint32_t g_randomSeed = []{
@@ -34,6 +34,6 @@ int main(int argc, char* argv[])
 	return runCatchSession(argc, argv, { .randomSeed = &g_randomSeed, .beforeRun = [] {
 		CRandomDataGenerator randomGenerator;
 		randomGenerator.setSeed(g_randomSeed);
-		Logger() << "RNG consistency check: seed = " << g_randomSeed << ", first RN = " << randomGenerator.randomNumber<uint32_t>(0u, uint32_max);
+		std::cout << "RNG consistency check: seed = " << g_randomSeed << ", first RN = " << randomGenerator.randomNumber<uint32_t>(0u, uint32_max) << std::endl;
 	} });
 }

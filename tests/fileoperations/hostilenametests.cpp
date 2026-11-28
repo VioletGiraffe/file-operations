@@ -155,7 +155,7 @@ TEST_CASE("hostile names: awkward but legal names survive copy, move and delete"
 {
 	for (const QString& name : awkwardNames())
 	{
-		INFO("Name under test: " << name.toStdString());
+		INFO("Name under test: " << name);
 		checkNameSurvivesCopyMoveDelete(name);
 	}
 }
