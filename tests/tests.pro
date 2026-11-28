@@ -1,6 +1,8 @@
 TEMPLATE = subdirs
 
 SUBDIRS = fileoperations fileoperationsui foldercomparison
+# Built with the suites so it cannot rot, but never run by the test scripts: see doc/testing.md, "Transfer benchmark".
+SUBDIRS += transfer-benchmark
 SUBDIRS += fileoperations-lib fileoperations-testhooks-lib fileoperationsui-lib
 SUBDIRS += qtutils cpputils cpp-template-utils catch2-runner test-utils thin_io
 
@@ -22,3 +24,4 @@ test-utils.depends = qtutils
 fileoperations.depends = fileoperations-testhooks-lib test-utils thin_io catch2-runner
 fileoperationsui.depends = fileoperations-testhooks-lib fileoperationsui-lib qtutils cpputils thin_io catch2-runner
 foldercomparison.depends = fileoperations-lib test-utils thin_io catch2-runner
+transfer-benchmark.depends = fileoperations-lib cpputils thin_io

@@ -61,6 +61,33 @@ Coverage that needs a filesystem capability is skipped where it is absent, and r
 | `FILE_OPERATIONS_TEST_CASE_SENSITIVE_VOLUME` | A writable directory on a case-sensitive filesystem |
 | `FILE_OPERATIONS_TEST_SYMLINKS` | Symbolic link creation must succeed |
 
+## Transfer benchmark
+
+`transfer_benchmark` (`tests/transfer-benchmark`) times comparing and copying files each way they can be read and
+written: memory-mapped as `compareFileContents()` does, in chunks through the system cache, and uncached
+(`sys_cache_mode::NoOsCaching`, sector-aligned). Copies also run through the engine's `CStagedFileCopy` and, on
+Windows, `CopyFileEx` with and without `COPY_FILE_NO_BUFFERING`. It reports how much the system cache grows by each.
+`tests.pro` builds it, keeping a host's LTO; the test scripts never run it. `--help` lists the options.
+
+- Five file sets, from 1,024 files of 4 KB to one of 512 MB, 740 MB per variant. `--variants` and `--sets` time a subset;
+  the script passes them on.
+- `transfer_benchmark.ps1`, beside its source, owns two fixed 10 GB VHDX volumes, best put on different physical disks,
+  and needs an elevated prompt; start it through `powershell -ExecutionPolicy Bypass -File`. `-Setup` creates them and
+  generates the files. `-Passes N` runs the benchmark N times, `-Rounds` rounds each, and `-Log` keeps every sample.
+  There is no counterpart for other platforms, so cold samples are Windows-only.
+- The script finds Qt as `run_tests.ps1` does: `QT_ROOT_DIR`, or `scripts/local-env.ps1` of this repository. In a host
+  checkout that keeps its own `local-env.ps1`, dot-source the host's in the same prompt first.
+- Every variant has files of its own, so one remount of both volumes before a round leaves every variant's files cold
+  for that round. The jobs run in a new random order every round: the drive's own cache survives a remount.
+- A copy set's time runs until the destination volume is flushed, once per set: a cached write returns before its data
+  reaches the disk, and a flush per file would time the drive's flush latency instead. `write` ends when the last file
+  is closed. The staged copy runs as for a new file, unflushed. Flushing a volume needs the elevated prompt on Windows,
+  and macOS has no call for it: there the copy times end at `write`.
+- Cache growth is `SystemCache` from `GetPerformanceInfo` on Windows and `Cached` from `/proc/meminfo` on Linux,
+  sampled around each set; other processes add to it.
+- Confirm the cold numbers are cold: a cached compare variant must run far faster warm, the same set read again at once.
+- Without `--remount`, the executable takes the two roots directly and nothing is cold: for trying it out.
+
 ## CI
 
 CI clones the dependencies beside the checkout, builds with `-BuildOnly`/`build`, and runs with `-NoBuild`/`nobuild`.
