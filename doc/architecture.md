@@ -34,6 +34,8 @@ Important boundaries:
      keeps other programs from starting to write the source meanwhile, and does not tell which file failed.
      When a program that already had the source open shortens it, `CopyFileEx` succeeds with a copy of the old size, the
      rest zeros; only the last progress report tells. `transfer()` fails such a copy.
+   - `CopyFileEx` must create the staging file: it refuses one that exists hidden or is held open. A flush therefore opens
+     the file again, and fails while another program holds it without sharing writes.
    - POSIX copies with its own loop: uncached reads, and uncached writes from 512 KB up, where the filesystem allows them.
    - Pausing and cancelling run in `CopyFileEx`'s progress callback. That it may block and runs on the calling thread is
      undocumented; blocking it for 30 minutes worked on local NTFS.

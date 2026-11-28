@@ -222,6 +222,8 @@ Until the last file was closed:
   round 1 was within 13% of the cached variants. Their medians average two levels of two samples each. The cause was not
   measured.
 - The flushed times of the cached variants are 1.0-1.1 s at 4 KB, 64 KB and 1 MB, for 4, 32 and 64 MB of data.
+- `CStagedFileCopy` writes files below 512 KB through the cache. The cutoff was chosen between the measured 64 KB and 1 MB
+  sets: nothing between them was measured.
 
 ## Compare: buffers kept or allocated per pair
 
