@@ -268,3 +268,18 @@ Until the last file was closed, earlier / now (spread now):
 - At 4 KB it takes 1.33 of its earlier time, and the unchanged variants 1.03-1.21. In the same session it takes 1.3 times as
   long as `copy-copyfileex`, which has no staging name, metadata or rename.
 - `copy-staged` does not grow the system cache from 1 MB up.
+
+## Hiding the staging file
+
+Three forms of `copy-staged` in one run, through a switch that was removed afterwards. Both sides on the SN720, warm sources,
+no remount, no flush: 8 rounds in each of 2 passes, shuffled. Cells: median ms until the last file was closed, pass 1 / pass 2.
+
+| | 4 KB | 64 KB |
+|---|---|---|
+| Hidden, then times and permissions by path | 264 / 263 | 140 / 140 |
+| Hidden, then times and permissions through one handle | 242 / 246 | 128 / 132 |
+| Not hidden, then times by path | 221 / 226 | 116 / 119 |
+| `copy-copyfileex` | 101 / 102 | 58 / 61 |
+
+- Not hiding the staging file takes 14-17% off the copy, 38-44 us per file. One handle for both takes 5-9% off, 16-18 us.
+- `CStagedFileCopy` therefore hides staging files from 512 KB up only: the copy of a smaller file is visible while it lasts.

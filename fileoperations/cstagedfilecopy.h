@@ -35,8 +35,8 @@ private:
 };
 
 // One staged copy of one regular file, or of a materialized file link's target: an exclusively created,
-// hidden temporary sibling of the destination receives the data and the required source metadata, then
-// atomically becomes the destination entry. Move-only; a session that was neither committed nor aborted
+// temporary sibling of the destination receives the data and the required source metadata, then atomically becomes
+// the destination entry. It is hidden, except for small files on Windows. Move-only; a session that was neither committed nor aborted
 // cleans up best-effort in the destructor. The executor owns prompts, retry, progress, and the durability choice.
 class CStagedFileCopy
 {
@@ -104,6 +104,8 @@ private:
 	thin_io::file _stagingFile;
 	bool _sourceUncached = false;
 	bool _stagingUncached = false;
+#else
+	bool _stagingPermissionsChanged = false; // From what CopyFileEx copied; commit() settles them
 #endif
 	thin_io::entry_times _sourceTimes; // Access time already cleared: it is never transferred
 	thin_io::file_permissions _sourcePermissions;

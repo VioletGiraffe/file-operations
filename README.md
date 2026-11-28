@@ -11,7 +11,7 @@ directory scanning, folder comparison, and the platform shell's own file operati
   events, pause, cancellation (also in the middle of a large file) and a final summary.
 - Move renames natively where it can, whole folders included. Across volumes it copies, then removes each source
   entry only after its copy is in place.
-- Copies are staged: data goes to a hidden temporary file beside the destination, which becomes the destination by an
+- Copies are staged: data goes to a temporary file beside the destination, which becomes the destination by an
   atomic rename. An interrupted copy never leaves a half-written file under the real name.
 - Timestamps and permissions are preserved; folders the operation creates keep their source folder's times.
 - Collisions and failures arrive as decision requests the caller answers: replace, merge folders, rename, skip, retry,

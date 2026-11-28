@@ -602,12 +602,16 @@ TEST_CASE("staged copy: Windows attribute fidelity", "[stagedcopy][metadata]")
 	REQUIRE(tempDir.isValid());
 	const QString base = tempDir.path();
 
+	const int size = GENERATE(0, 100, 512 * 1024 - 1, 512 * 1024); // The last one is hidden while it is being copied
+	const CommitDurability durability = GENERATE(CommitDurability::NoFlush, CommitDurability::FlushBeforePublish);
+	CAPTURE(size, durability == CommitDurability::FlushBeforePublish);
+
 	SECTION("hidden, system, and read-only transfer")
 	{
-		writeTestFile(base % "/special.bin", patternedContents(100));
+		writeTestFile(base % "/special.bin", patternedContents(size));
 		setEntryAttributes(base % "/special.bin", FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY);
 
-		REQUIRE(copyFile(base % "/special.bin", base % "/special-copy.bin").has_value());
+		REQUIRE(copyFile(base % "/special.bin", base % "/special-copy.bin", ReplacementMode::RequireAbsent, durability).has_value());
 
 		const DWORD copyAttributes = entryAttributes(base % "/special-copy.bin");
 		CHECK((copyAttributes & FILE_ATTRIBUTE_HIDDEN) != 0);
@@ -621,8 +625,6 @@ TEST_CASE("staged copy: Windows attribute fidelity", "[stagedcopy][metadata]")
 
 	SECTION("alternate data streams transfer, whatever the size")
 	{
-		const int size = GENERATE(0, 100, 600'000);
-		CAPTURE(size);
 		writeTestFile(base % "/streams.bin", patternedContents(size));
 		if (QStorageInfo{ base }.fileSystemType() != "NTFS")
 		{
@@ -632,7 +634,7 @@ TEST_CASE("staged copy: Windows attribute fidelity", "[stagedcopy][metadata]")
 		const QString zoneIdentifier = QStringLiteral(":Zone.Identifier");
 		writeTestFile(base % "/streams.bin" % zoneIdentifier, QByteArray{ "[ZoneTransfer]" });
 
-		REQUIRE(copyFile(base % "/streams.bin", base % "/streams-copy.bin", ReplacementMode::RequireAbsent, CommitDurability::FlushBeforePublish).has_value());
+		REQUIRE(copyFile(base % "/streams.bin", base % "/streams-copy.bin", ReplacementMode::RequireAbsent, durability).has_value());
 
 		CHECK(readFileContents(base % "/streams-copy.bin") == patternedContents(size));
 		CHECK(readFileContents(base % "/streams-copy.bin" % zoneIdentifier) == QByteArray{ "[ZoneTransfer]" });
@@ -640,12 +642,25 @@ TEST_CASE("staged copy: Windows attribute fidelity", "[stagedcopy][metadata]")
 
 	SECTION("a plain source yields a plain visible file despite the hidden staging")
 	{
-		writeTestFile(base % "/plain.bin", patternedContents(100));
+		writeTestFile(base % "/plain.bin", patternedContents(size));
 
-		REQUIRE(copyFile(base % "/plain.bin", base % "/plain-copy.bin").has_value());
+		REQUIRE(copyFile(base % "/plain.bin", base % "/plain-copy.bin", ReplacementMode::RequireAbsent, durability).has_value());
 
 		const DWORD copyAttributes = entryAttributes(base % "/plain-copy.bin");
 		CHECK((copyAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY)) == 0);
+	}
+
+	SECTION("only a large staging file is hidden")
+	{
+		writeTestFile(base % "/plain.bin", patternedContents(size));
+
+		auto session = CStagedFileCopy::begin(ep(base % "/plain.bin"), ep(base % "/plain-copy.bin"));
+		REQUIRE(session.has_value());
+		stageAll(*session);
+		const QStringList visible = QDir{ base }.entryList({ QStringLiteral(".file-commander-copy-*") }, QDir::Files);
+		CHECK(stagingFileCount(base) == 1);
+		CHECK(visible.isEmpty() == (size >= 512 * 1024));
+		REQUIRE(session->abort().has_value());
 	}
 }
 #endif

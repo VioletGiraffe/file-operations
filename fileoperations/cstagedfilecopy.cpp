@@ -44,6 +44,11 @@ std::unexpected<FailureDetails> fail(const FailedAction action, const CEntryPath
 // Files below this size are written through the system cache: doc/transfer-performance.md, "Copies to a hard disk"
 constexpr uint64_t uncachedWriteThreshold = 512 * 1024;
 
+#ifdef _WIN32
+// Smaller staging files stay visible: hiding one took about 15% of a 4 KB or 64 KB copy (doc/transfer-performance.md, "Hiding the staging file")
+constexpr uint64_t hiddenStagingThreshold = 512 * 1024;
+#endif
+
 constexpr int maxStagingNameAttempts = 10;
 
 [[nodiscard]] CEntryPath newStagingPath(const CEntryPath& destination)
@@ -158,6 +163,8 @@ CStagedFileCopy::CStagedFileCopy(CStagedFileCopy&& other) noexcept
 	, _stagingFile{ mv(other._stagingFile) }
 	, _sourceUncached{ other._sourceUncached }
 	, _stagingUncached{ other._stagingUncached }
+#else
+	, _stagingPermissionsChanged{ other._stagingPermissionsChanged }
 #endif
 	, _sourceTimes{ other._sourceTimes }
 	, _sourcePermissions{ other._sourcePermissions }
@@ -194,16 +201,17 @@ std::expected<CStagedFileCopy::TransferResult, FailureDetails> CStagedFileCopy::
 		}
 
 		uint64_t reported = 0;
-		bool hidden = false;
+		bool hidingPending = _sourceSize >= hiddenStagingThreshold;
 		bool cancelled = false;
 		std::optional<NativeErrorCode> forcedWriteError;
 		const auto onCopyProgress = [&](const uint64_t bytesCopied) {
-			if (!hidden)
+			if (hidingPending)
 			{
 				// Cosmetic, so best-effort: hides the in-progress temporary from destination listings. commit() settles the final state.
 				(void)thin_io::set_permissions(nativeCStr(stagingNative),
 					{ .read_only = _sourcePermissions.read_only, .hidden = true, .system = _sourcePermissions.system }, thin_io::link_behavior::do_not_follow);
-				hidden = true;
+				_stagingPermissionsChanged = true;
+				hidingPending = false;
 			}
 
 			// A source another program is writing may be larger by now than the size the progress totals count
@@ -433,9 +441,12 @@ std::expected<void, FailureDetails> CStagedFileCopy::commit(const ReplacementMod
 	const auto stagingNative = thinIoPath(*_stagingPath);
 	if (!thin_io::set_times(nativeCStr(stagingNative), _sourceTimes)) [[unlikely]]
 		return fail(FailedAction::PreserveFileMetadata, _destinationPath, captureNativeError());
-	// Also settles the staging file's temporary hidden attribute to the source's state
-	if (const auto applied = thin_io::set_permissions(nativeCStr(stagingNative), _sourcePermissions, thin_io::link_behavior::do_not_follow); !applied) [[unlikely]]
-		return fail(FailedAction::PreserveFileMetadata, _destinationPath, applied.error().native_code);
+	// CopyFileEx copied the source's permissions
+	if (_stagingPermissionsChanged)
+	{
+		if (const auto applied = thin_io::set_permissions(nativeCStr(stagingNative), _sourcePermissions, thin_io::link_behavior::do_not_follow); !applied) [[unlikely]]
+			return fail(FailedAction::PreserveFileMetadata, _destinationPath, applied.error().native_code);
+	}
 #else
 	if (!_stagingFile.set_times(_sourceTimes)) [[unlikely]]
 		return fail(FailedAction::PreserveFileMetadata, _destinationPath, captureNativeError());
@@ -465,6 +476,7 @@ std::expected<void, FailureDetails> CStagedFileCopy::flushStagingFile()
 	const auto stagingNative = thinIoPath(*_stagingPath);
 	if (_sourcePermissions.read_only) // Copied by CopyFileEx; denies the write access that flushing requires
 	{
+		_stagingPermissionsChanged = true;
 		if (const auto writable = thin_io::set_permissions(nativeCStr(stagingNative), { .read_only = false, .hidden = true, .system = false },
 			thin_io::link_behavior::do_not_follow); !writable) [[unlikely]]
 			return fail(FailedAction::WriteDestination, _destinationPath, writable.error().native_code);
