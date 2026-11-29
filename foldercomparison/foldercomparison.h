@@ -29,7 +29,7 @@ struct FolderComparisonEntry {
 
 struct FolderComparisonResult {
 	std::vector<FolderComparisonEntry> differences; // Sorted by relativePath; identical entries are not listed
-	uint64_t identicalFiles = 0; // Files proven byte-identical - the "N files verified" figure
+	uint64_t identicalFiles = 0; // Files proven byte-identical, alternate data streams included - the "N files verified" figure
 	bool aborted = false;
 };
 

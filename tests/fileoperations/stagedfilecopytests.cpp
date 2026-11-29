@@ -5,6 +5,9 @@
 #include "fileoperations/operationtesthooks.h"
 
 #include "fileoperationtesthelpers.h"
+#ifdef _WIN32
+#include "stream_helpers.hpp"
+#endif
 
 
 // Submodule includes
@@ -626,7 +629,7 @@ TEST_CASE("staged copy: Windows attribute fidelity", "[stagedcopy][metadata]")
 	SECTION("alternate data streams transfer, whatever the size")
 	{
 		writeTestFile(base % "/streams.bin", patternedContents(size));
-		if (QStorageInfo{ base }.fileSystemType() != "NTFS")
+		if (!volumeHasAlternateStreams(base % "/streams.bin"))
 		{
 			WARN("The test filesystem has no alternate data streams");
 			return;

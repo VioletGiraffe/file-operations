@@ -42,7 +42,8 @@ Without `all`, the tests that work on generated data are excluded: `[executor]` 
 which writes about a thousand files of up to 3 MB each. Every other case in both suites still runs.
 
 To run on FAT32 or exFAT, point `TEMP` and `TMP` at the volume: every test works in a `QTemporaryDir`. Tests that need
-what those filesystems lack skip themselves there: links everywhere, and on POSIX also FIFOs, sockets and permission bits.
+what those filesystems lack skip themselves there: links everywhere, alternate data streams on Windows, and on POSIX FIFOs,
+sockets and permission bits.
 
 ## Kinds
 
@@ -57,7 +58,7 @@ Coverage that needs a filesystem capability is skipped where it is absent, and r
 
 | Variable | Meaning |
 |----------|---------|
-| `FILE_OPERATIONS_TEST_SECOND_VOLUME` | A writable directory on another volume: real cross-device transfers |
+| `FILE_OPERATIONS_TEST_SECOND_VOLUME` | A writable directory on another volume: real cross-device transfers, and comparing files across volumes |
 | `FILE_OPERATIONS_TEST_CASE_SENSITIVE_VOLUME` | A writable directory on a case-sensitive filesystem |
 | `FILE_OPERATIONS_TEST_SYMLINKS` | Symbolic link creation must succeed |
 

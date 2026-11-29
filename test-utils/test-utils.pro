@@ -25,6 +25,7 @@ HEADERS += \
 	src/ctestfoldergenerator.h \
 	src/catch2_utils.hpp \
 	src/link_helpers.hpp \
+	src/stream_helpers.hpp \
 	src/crandomdatagenerator.h
 
 SOURCES += \

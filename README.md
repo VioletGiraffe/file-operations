@@ -41,7 +41,8 @@ directory scanning, folder comparison, and the platform shell's own file operati
 - `compareFolders()`: compares two folder trees, matching names exactly or across letter case and Unicode
   normalization, and reading file contents only where type and size cannot already tell files apart. Reports progress
   and can be aborted.
-- `CFileContentComparer`: byte comparison of pairs of files; `compareFileContents()` for a single pair.
+- `CFileContentComparer`: byte comparison of pairs of files, on Windows with their alternate data streams;
+  `compareFileContents()` for a single pair.
 
 **Shell operations** (`shelloperations/`)
 

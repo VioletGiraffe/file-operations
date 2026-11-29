@@ -1,10 +1,16 @@
 #include "foldercomparison/filecontentcomparison.h"
 #include "crandomdatagenerator.h"
+#ifdef _WIN32
+#include "link_helpers.hpp"
+#include "stream_helpers.hpp"
+#endif
 
 
 // Submodule includes
 #include "3rdparty/catch2/catch_runner.h"
 #include "compiler/compiler_warnings_control.h"
+#include "file.hpp" // thin_io
+#include "qt_paths.hpp" // thin_io
 #include "qtcore_helpers/qstring_helpers.hpp"
 #include "timing/ctimeelapsed.h"
 
@@ -141,14 +147,26 @@ constexpr qsizetype comparisonBlockSize = 8 * 1024 * 1024;
 	return data;
 }
 
-QString writeFile(const QTemporaryDir& dir, const QString& name, const QByteArray& contents)
+QString writePath(const QString& path, const QByteArray& contents)
 {
-	const QString path = dir.filePath(name);
 	QFile file{ path };
 	REQUIRE(file.open(QFile::WriteOnly));
 	REQUIRE(file.write(contents) == contents.size());
 	return path;
 }
+
+QString writeFile(const QTemporaryDir& dir, const QString& name, const QByteArray& contents)
+{
+	return writePath(dir.filePath(name), contents);
+}
+
+#ifdef _WIN32
+// Not through QTemporaryDir::filePath(): it takes "a:name" for a path on drive A
+QString writeStream(const QString& filePath, const QString& name, const QByteArray& contents)
+{
+	return writePath(filePath + QLatin1Char(':') + name, contents);
+}
+#endif
 
 [[nodiscard]] QByteArray withByteFlipped(QByteArray data, const qsizetype index)
 {
@@ -332,6 +350,212 @@ TEST_CASE("compareFileContents: a file resized during the comparison", "[filecon
 	CHECK(compareFileContents(a, b, std::atomic<bool>{ false }, resizeOnce) == expected);
 	CHECK(resized);
 }
+
+#ifdef _WIN32
+
+TEST_CASE("compareFileContents: files with equal contents differ in their alternate data streams", "[filecontentcomparison][streams]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(100);
+	const QString a = writeFile(dir, QSL("a"), data), b = writeFile(dir, QSL("b"), data);
+	if (!volumeHasAlternateStreams(a))
+	{
+		WARN("The test filesystem has no alternate data streams");
+		return;
+	}
+
+	const QByteArray stream = patternedData(comparisonBlockSize + 1); // Two blocks, the second one a single byte
+	ContentComparisonResult expected = ContentComparisonResult::StreamsDiffer;
+
+	SECTION("The same streams, added in another order")
+	{
+		writeStream(a, QSL("first"), stream);
+		writeStream(a, QSL("second"), QByteArray{ "second" });
+		writeStream(a, QSL("empty"), {});
+		writeStream(b, QSL("empty"), {});
+		writeStream(b, QSL("second"), QByteArray{ "second" });
+		writeStream(b, QSL("first"), stream);
+		expected = ContentComparisonResult::Equal;
+	}
+
+	SECTION("The same name in another letter case")
+	{
+		writeStream(a, QSL("Zone.Identifier"), QByteArray{ "zone" });
+		writeStream(b, QSL("zone.identifier"), QByteArray{ "zone" });
+		expected = ContentComparisonResult::Equal;
+	}
+
+	SECTION("A stream on one side only") { writeStream(a, QSL("stream"), QByteArray{ "stream" }); }
+	SECTION("An empty stream on one side only") { writeStream(a, QSL("stream"), {}); }
+
+	SECTION("More streams on one side")
+	{
+		writeStream(a, QSL("first"), QByteArray{ "stream" });
+		writeStream(a, QSL("second"), QByteArray{ "stream" });
+		writeStream(b, QSL("first"), QByteArray{ "stream" });
+	}
+
+	SECTION("Another name")
+	{
+		writeStream(a, QSL("first"), QByteArray{ "stream" });
+		writeStream(b, QSL("second"), QByteArray{ "stream" });
+	}
+
+	SECTION("Another size")
+	{
+		writeStream(a, QSL("stream"), QByteArray{ "stream" });
+		writeStream(b, QSL("stream"), QByteArray{ "streams" });
+	}
+
+	SECTION("Another last byte")
+	{
+		writeStream(a, QSL("stream"), stream);
+		writeStream(b, QSL("stream"), withByteFlipped(stream, stream.size() - 1));
+	}
+
+	SECTION("The second of two streams")
+	{
+		writeStream(a, QSL("first"), QByteArray{ "stream" });
+		writeStream(b, QSL("first"), QByteArray{ "stream" });
+		writeStream(a, QSL("second"), QByteArray{ "stream" });
+		writeStream(b, QSL("second"), QByteArray{ "Stream" });
+	}
+
+	SECTION("Different contents come before different streams")
+	{
+		writeStream(a, QSL("stream"), QByteArray{ "stream" });
+		writeFile(dir, QSL("b"), withByteFlipped(data, 0));
+		expected = ContentComparisonResult::Different;
+	}
+
+	uint64_t reportedBytes = 0;
+	CHECK(compareFileContents(a, b, std::atomic<bool>{ false }, [&](const uint64_t bytesCompared) { reportedBytes += bytesCompared; }) == expected);
+	CHECK(compareFileContents(b, a) == expected);
+	// The contents only
+	CHECK(reportedBytes == (expected == ContentComparisonResult::Different ? 0 : static_cast<uint64_t>(data.size())));
+}
+
+TEST_CASE("compareFileContents: the streams of empty files are compared", "[filecontentcomparison][streams]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QString a = writeFile(dir, QSL("a"), {}), b = writeFile(dir, QSL("b"), {});
+	if (!volumeHasAlternateStreams(a))
+	{
+		WARN("The test filesystem has no alternate data streams");
+		return;
+	}
+
+	writeStream(a, QSL("stream"), QByteArray{ "stream" });
+	CHECK(compareFileContents(a, b) == ContentComparisonResult::StreamsDiffer);
+	writeStream(b, QSL("stream"), QByteArray{ "stream" });
+	CHECK(compareFileContents(a, b) == ContentComparisonResult::Equal);
+}
+
+TEST_CASE("compareFileContents: an abort stops the comparison of the streams", "[filecontentcomparison][streams]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(100);
+	const QString a = writeFile(dir, QSL("a"), data), b = writeFile(dir, QSL("b"), data);
+	if (!volumeHasAlternateStreams(a))
+	{
+		WARN("The test filesystem has no alternate data streams");
+		return;
+	}
+	writeStream(a, QSL("stream"), QByteArray{ "stream" });
+	writeStream(b, QSL("stream"), QByteArray{ "Stream" });
+
+	std::atomic<bool> abort = false;
+	CHECK(compareFileContents(a, b, abort, [&abort](uint64_t) { abort = true; }) == ContentComparisonResult::Aborted);
+}
+
+TEST_CASE("compareFileContents: a stream that cannot be read is an error", "[filecontentcomparison][streams]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QString a = writeFile(dir, QSL("a"), patternedData(100)), b = writeFile(dir, QSL("b"), patternedData(100));
+	if (!volumeHasAlternateStreams(a))
+	{
+		WARN("The test filesystem has no alternate data streams");
+		return;
+	}
+	writeStream(a, QSL("stream"), QByteArray{ "stream" });
+	const QString streamB = writeStream(b, QSL("stream"), QByteArray{ "stream" });
+
+	thin_io::file exclusive;
+	REQUIRE(exclusive.open(thin_io::native_path(streamB).data(), thin_io::file::access_mode::Read, thin_io::file::sys_cache_mode::CachingEnabled,
+		thin_io::file::sharing_mode::NoSharing));
+	CHECK(compareFileContents(a, b) == ContentComparisonResult::Error);
+	CHECK(compareFileContents(b, a) == ContentComparisonResult::Error);
+	REQUIRE(exclusive.close());
+	CHECK(compareFileContents(a, b) == ContentComparisonResult::Equal);
+}
+
+TEST_CASE("compareFileContents: files reached through links are compared with their targets' streams", "[filecontentcomparison][streams]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(100);
+	REQUIRE(QDir{ dir.path() }.mkdir(QSL("target")));
+	const QString a = writeFile(dir, QSL("target/a"), data), b = writeFile(dir, QSL("b"), data);
+	if (!volumeHasAlternateStreams(a))
+	{
+		WARN("The test filesystem has no alternate data streams");
+		return;
+	}
+	writeStream(a, QSL("stream"), QByteArray{ "stream" });
+	writeStream(b, QSL("stream"), QByteArray{ "stream" });
+
+	QString linked;
+	SECTION("Through a folder junction")
+	{
+		REQUIRE(createDirectoryLink(dir.filePath(QSL("target")), dir.filePath(QSL("junction"))));
+		linked = dir.filePath(QSL("junction/a"));
+	}
+	SECTION("Through a file symbolic link")
+	{
+		linked = dir.filePath(QSL("link"));
+		if (!createFileSymlink(a, linked))
+		{
+			REQUIRE_FALSE(qEnvironmentVariableIsSet("FILE_OPERATIONS_TEST_SYMLINKS"));
+			WARN("Symbolic links cannot be created: test skipped");
+			return;
+		}
+	}
+
+	CHECK(compareFileContents(linked, b) == ContentComparisonResult::Equal);
+	writeStream(b, QSL("stream"), QByteArray{ "Stream" });
+	CHECK(compareFileContents(linked, b) == ContentComparisonResult::StreamsDiffer);
+}
+
+TEST_CASE("compareFileContents: streams count only where both volumes have them", "[filecontentcomparison][streams]")
+{
+	static constexpr const char* secondVolumeVariable = "FILE_OPERATIONS_TEST_SECOND_VOLUME";
+	if (!qEnvironmentVariableIsSet(secondVolumeVariable))
+	{
+		WARN("FILE_OPERATIONS_TEST_SECOND_VOLUME is unset: comparison across volumes skipped");
+		return;
+	}
+
+	const QTemporaryDir dir, otherDir{ qEnvironmentVariable(secondVolumeVariable) + QSL("/comparison-XXXXXX") };
+	REQUIRE(dir.isValid());
+	REQUIRE(otherDir.isValid());
+	const QString a = writeFile(dir, QSL("a"), patternedData(100)), b = writeFile(otherDir, QSL("b"), patternedData(100));
+	const bool firstHasStreams = volumeHasAlternateStreams(a), secondHasStreams = volumeHasAlternateStreams(b);
+
+	if (firstHasStreams)
+		writeStream(a, QSL("stream"), QByteArray{ "stream" });
+	else if (secondHasStreams)
+		writeStream(b, QSL("stream"), QByteArray{ "stream" });
+
+	const auto expected = firstHasStreams && secondHasStreams ? ContentComparisonResult::StreamsDiffer : ContentComparisonResult::Equal;
+	CHECK(compareFileContents(a, b) == expected);
+	CHECK(compareFileContents(b, a) == expected);
+}
+
+#endif
 
 int main(int argc, char* argv[])
 {

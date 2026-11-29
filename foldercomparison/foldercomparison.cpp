@@ -195,6 +195,7 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 			++result.identicalFiles;
 			break;
 		case ContentComparisonResult::Different:
+		case ContentComparisonResult::StreamsDiffer:
 			result.differences.push_back(pairedEntry(candidate.first, candidate.second, EntryDifference::Different));
 			break;
 		case ContentComparisonResult::Error:

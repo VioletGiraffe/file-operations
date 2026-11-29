@@ -1,4 +1,7 @@
 #include "foldercomparison/foldercomparison.h"
+#ifdef _WIN32
+#include "stream_helpers.hpp"
+#endif
 
 
 // Submodule includes
@@ -129,6 +132,37 @@ TEST_CASE("compareFolders: files that differ", "[foldercomparison]")
 	CHECK(otherSize->status == EntryDifference::Different);
 	CHECK(otherSize->rightSize == 999);
 }
+
+#ifdef _WIN32
+TEST_CASE("compareFolders: files that differ only in their alternate data streams differ", "[foldercomparison][streams]")
+{
+	QTemporaryDir left, right;
+	REQUIRE(left.isValid());
+	REQUIRE(right.isValid());
+
+	for (const QString& root : { left.path(), right.path() })
+	{
+		writeFile(root % "/same.bin", QByteArray(100, 'a'));
+		writeFile(root % "/streams.bin", QByteArray(100, 'b'));
+	}
+	if (!volumeHasAlternateStreams(left.path() % "/same.bin"))
+	{
+		WARN("The test filesystem has no alternate data streams");
+		return;
+	}
+	for (const QString& root : { left.path(), right.path() })
+		writeFile(root % "/same.bin:stream", QByteArray{ "stream" });
+	writeFile(left.path() % "/streams.bin:stream", QByteArray{ "stream" });
+
+	const auto result = compareFolders(left.path(), right.path());
+
+	CHECK(result.identicalFiles == 1);
+	CHECK(result.differences.size() == 1);
+	const auto* streams = findEntry(result, QSL("streams.bin"));
+	REQUIRE(streams != nullptr);
+	CHECK(streams->status == EntryDifference::Different);
+}
+#endif
 
 TEST_CASE("compareFolders: a file against a directory of the same name", "[foldercomparison]")
 {

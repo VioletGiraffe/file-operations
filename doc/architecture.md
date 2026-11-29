@@ -164,6 +164,10 @@ followed, so a link is judged by the contents it gives access to. `CFileContentC
 underneath. It reads uncached where the filesystem allows that; the measurements:
 [transfer-performance.md](transfer-performance.md).
 
+On Windows, equal contents are followed by the alternate data streams, as far as both volumes have them: a copy to FAT
+equals its source. Directories' streams are not compared. Extended attributes on Linux and macOS are not either: the
+engine does not copy them.
+
 ## Shell operations (`shelloperations/`)
 
 The shell's own file operations block until the user dismisses their progress and prompt UI, so their duration is
