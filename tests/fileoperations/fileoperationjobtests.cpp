@@ -857,12 +857,18 @@ TEST_CASE("job: the destructor is the lifetime barrier", "[fileoperationjob]")
 	REQUIRE(tempDir.isValid());
 	const QString base = tempDir.path();
 
-	writeTestFile(base % "/big.bin", patternedContents(16 * 1024 * 1024));
+	writeTestFile(base % "/src.bin", patternedContents(1000));
 
 	{
-		CFileOperationJob job{ transferRequest(TransferKind::Copy, { base % "/big.bin" }, DestinationIntent::ExactEntry, base % "/copy.bin"), 1024 };
+		CFileOperationJob job{ transferRequest(TransferKind::Copy, { base % "/src.bin" }, DestinationIntent::ExactEntry, base % "/copy.bin"), 1024 };
+		CFaultHookScope hooks;
+		hooks.armBarrier(Point::StagedCopy_CreateStaging_Native);
 		job.start();
-		// 16k chunk writes remain at this point; the destructor's cancellation lands far before they finish.
+		REQUIRE(hooks.waitForBarrier(Point::StagedCopy_CreateStaging_Native, 5s));
+
+		// The pause holds the worker at its next checkpoint, after the staging file is created.
+		job.setPaused(true);
+		hooks.releaseBarrier(Point::StagedCopy_CreateStaging_Native);
 		REQUIRE(waitUntil([&base] { return stagingFileCount(base) == 1; }));
 	}
 

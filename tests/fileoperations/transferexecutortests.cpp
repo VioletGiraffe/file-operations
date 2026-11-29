@@ -48,6 +48,9 @@ constexpr NativeErrorCode ioFailureCode = EIO;
 constexpr NativeErrorCode diskFullCode = ENOSPC;
 #endif
 
+// Copied in at least two portions. CopyFileEx ignores the chunk size and copied 200 KB in one portion on the CI's Windows Server 2025.
+constexpr int multiPortionFileSize = 1'500'000;
+
 } // namespace
 
 TEST_CASE("copy executor: files, trees, and multiple roots", "[executor]")
@@ -578,8 +581,7 @@ TEST_CASE("copy executor: retries restart a fresh staging session", "[executor]"
 
 	SECTION("retry after a later-chunk disk-full failure discards partial staging and progress")
 	{
-		constexpr uint64_t chunkSize = 1024 * 1024; // CopyFileEx reports portions of about this size whatever is asked for
-		const QByteArray largeContents = patternedContents(1'500'000);
+		const QByteArray largeContents = patternedContents(multiPortionFileSize);
 		writeTestFile(base % "/a.bin", largeContents);
 
 		CFaultHookScope hooks;
@@ -597,7 +599,7 @@ TEST_CASE("copy executor: retries restart a fresh staging session", "[executor]"
 			observedCleanupBeforeDecision = true;
 		};
 
-		const auto summary = runCopy(script, { base % "/a.bin" }, DestinationIntent::ExactEntry, base % "/copied.bin", chunkSize);
+		const auto summary = runCopy(script, { base % "/a.bin" }, DestinationIntent::ExactEntry, base % "/copied.bin");
 
 		CHECK(summary.status == CompletionStatus::Completed);
 		CHECK(summary.completedItems == 1);
@@ -1603,7 +1605,7 @@ TEST_CASE("copy executor: progress across scanning and working", "[executor]")
 	const QString base = tempDir.path();
 
 	REQUIRE(QDir{}.mkpath(base % "/srcA"));
-	writeTestFile(base % "/srcA/a.bin", patternedContents(200'000)); // Multi-chunk at the test chunk size
+	writeTestFile(base % "/srcA/a.bin", patternedContents(multiPortionFileSize));
 	REQUIRE(QDir{}.mkpath(base % "/srcB"));
 	writeTestFile(base % "/srcB/b.bin", patternedContents(1000));
 	REQUIRE(QDir{}.mkpath(base % "/dest"));
@@ -1631,11 +1633,11 @@ TEST_CASE("copy executor: progress across scanning and working", "[executor]")
 		CHECK(!script.progress[i].bytesTotal.has_value());
 	const ProgressSnapshot& finalSnapshot = script.progress.back();
 	REQUIRE(finalSnapshot.bytesTotal.has_value());
-	CHECK(*finalSnapshot.bytesTotal == 201'000);
-	CHECK(finalSnapshot.bytesProcessed == 201'000);
+	CHECK(*finalSnapshot.bytesTotal == multiPortionFileSize + 1000);
+	CHECK(finalSnapshot.bytesProcessed == multiPortionFileSize + 1000);
 	CHECK(finalSnapshot.phase == OperationPhase::Working);
 
-	// The multi-chunk file advanced its per-entry counter through intermediate snapshots.
+	// The multi-portion file advanced its per-entry counter through intermediate snapshots.
 	bool sawPartialEntryProgress = false;
 	for (const ProgressSnapshot& snapshot : script.progress)
 	{
