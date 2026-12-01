@@ -151,7 +151,7 @@ void checkNameSurvivesCopyMoveDelete(const QString& name)
 
 } // namespace
 
-TEST_CASE("hostile names: awkward but legal names survive copy, move and delete", "[hostilenames]")
+TEST_CASE("hostile names: awkward but legal names survive copy / move / delete", "[hostilenames]")
 {
 	for (const QString& name : awkwardNames())
 	{

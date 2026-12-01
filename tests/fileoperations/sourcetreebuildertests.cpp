@@ -129,7 +129,7 @@ TEST_CASE("source tree: shape and subtree totals", "[sourcetree]")
 	CHECK(empty->children.empty());
 }
 
-TEST_CASE("source tree: empty, deep, and wide directories", "[sourcetree]")
+TEST_CASE("source tree: empty / deep / wide directories", "[sourcetree]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

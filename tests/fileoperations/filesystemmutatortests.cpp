@@ -28,7 +28,7 @@ using OperationTestHooks::Point;
 // Entry inspection
 //
 
-TEST_CASE("inspectEntry: absent entry, regular file, directory", "[mutator]")
+TEST_CASE("inspectEntry: absent entry / regular file / directory", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -48,7 +48,7 @@ TEST_CASE("inspectEntry: absent entry, regular file, directory", "[mutator]")
 	CHECK(dirSnapshot.size == 0);
 }
 
-TEST_CASE("inspectEntry: directory link, broken directory link", "[mutator]")
+TEST_CASE("inspectEntry: directory link / broken directory link", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -74,7 +74,7 @@ TEST_CASE("inspectEntry: directory link, broken directory link", "[mutator]")
 }
 
 #ifndef _WIN32
-TEST_CASE("inspectEntry: file link, broken link, link to non-regular target", "[mutator]")
+TEST_CASE("inspectEntry: file link / broken link / link to non-regular target", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -106,7 +106,7 @@ TEST_CASE("inspectEntry: file link, broken link, link to non-regular target", "[
 // QFile::link() writes a .lnk shortcut on Windows rather than a reparse point, which is what guards the symlink
 // cases above off. These cover the symlink reparse tag - what a plain "mklink" produces, and a different tag from
 // the junction createDirectoryLink() makes.
-TEST_CASE("inspectEntry: an NTFS symlink is classified by its target, not by its tag", "[mutator]")
+TEST_CASE("inspectEntry: an NTFS symlink is classified by its target and not by its tag", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -148,7 +148,7 @@ TEST_CASE("inspectEntry: a broken NTFS symlink keeps the kind its own entry carr
 	CHECK(snapshotOf(base % "/brokendirlink").kind == OperationEntryKind::DirectoryLink);
 }
 
-TEST_CASE("removeEntry: NTFS symlinks are unlinked as entries, targets untouched", "[mutator]")
+TEST_CASE("removeEntry: NTFS symlinks are unlinked as entries; their targets stay untouched", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -213,7 +213,7 @@ TEST_CASE("inspectEntry: a forced native failure classifies; a forced not-found 
 // Identity and same-object checks
 //
 
-TEST_CASE("checkSameEntry: hard-link aliases, distinct files, absent entries", "[mutator]")
+TEST_CASE("checkSameEntry: hard-link aliases / distinct files / absent entries", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -272,7 +272,7 @@ TEST_CASE("checkSameEntry: link behavior decides whether a symlink aliases its t
 }
 #endif
 
-TEST_CASE("crossDevicePredicted: one volume, and an absent side", "[mutator]")
+TEST_CASE("crossDevicePredicted: one volume / an absent side", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -293,7 +293,7 @@ TEST_CASE("crossDevicePredicted: one volume, and an absent side", "[mutator]")
 // renameEntry
 //
 
-TEST_CASE("renameEntry: require-absent success, collision, and missing source", "[mutator]")
+TEST_CASE("renameEntry: require-absent success / collision / missing source", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -906,7 +906,7 @@ TEST_CASE("classifyNativeError: every native code maps to its category", "[mutat
 // removeEntry
 //
 
-TEST_CASE("removeEntry: file, empty directory, non-empty directory", "[mutator]")
+TEST_CASE("removeEntry: file / empty directory / non-empty directory", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -964,7 +964,7 @@ TEST_CASE("removeEntry: broken directory link", "[mutator]")
 }
 
 #ifndef _WIN32
-TEST_CASE("removeEntry: file link, broken link, and FIFO are unlinked as entries", "[mutator]")
+TEST_CASE("removeEntry: file link / broken link / FIFO are unlinked as entries", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1013,7 +1013,7 @@ TEST_CASE("removeEntry: forced fault classifies and mutates nothing", "[mutator]
 // Writability
 //
 
-TEST_CASE("createEmptyFile: creates once, and never opens what is already there", "[mutator]")
+TEST_CASE("createEmptyFile: creates once and never opens what is already there", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1106,7 +1106,7 @@ TEST_CASE("setEntryWritable: a forced failure classifies; a matching state perfo
 }
 
 #ifdef _WIN32
-TEST_CASE("removeEntry: a read-only file fails with PermissionDenied, not ReadOnly", "[mutator]")
+TEST_CASE("removeEntry: a read-only file fails with PermissionDenied and not ReadOnly", "[mutator]")
 {
 	// Windows DeleteFile reports ERROR_ACCESS_DENIED for a read-only file - ambiguous evidence, so the
 	// classification must stay PermissionDenied; the read-only policy question comes only from the fresh preflight.
@@ -1214,7 +1214,7 @@ TEST_CASE("writability primitives treat a reparse point that is not a link as a 
 // Directory timestamps
 //
 
-TEST_CASE("directory times: read, apply, and follow a directory link on read", "[mutator]")
+TEST_CASE("directory times: read / apply / follow a directory link on read", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1290,7 +1290,7 @@ TEST_CASE("directory times: a forced native failure on apply classifies", "[muta
 // createDirectories
 //
 
-TEST_CASE("createDirectories: creation, deep chain, and pre-existing outcomes", "[mutator]")
+TEST_CASE("createDirectories: creation / deep chain / pre-existing outcomes", "[mutator]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

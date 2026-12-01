@@ -193,7 +193,7 @@ TEST_CASE("batch rename: never replaces an existing entry", "[batchrename]")
 	CHECK(readFileContents(base % "/existing.txt") == "existing");
 }
 
-TEST_CASE("batch rename: a chain completes in any order, a cycle stays as it is", "[batchrename]")
+TEST_CASE("batch rename: a chain completes in any order; a cycle stays as it is", "[batchrename]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

@@ -68,7 +68,7 @@ TransferRequest copyOnto(const QString& source, const QString& destination)
 
 } // namespace
 
-TEST_CASE("dialog: renders the scanning, byte, and item phases", "[fileoperationdialog]")
+TEST_CASE("dialog: renders the scanning / byte / item phases", "[fileoperationdialog]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

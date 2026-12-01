@@ -46,7 +46,7 @@ constexpr NativeErrorCode readOnlyCode = EROFS;
 
 } // namespace
 
-TEST_CASE("move executor: a case-only respell is a real rename, not a silent same-object no-op", "[moveexecutor][case-only-rename]")
+TEST_CASE("move executor: a case-only respell is a real rename and not a silent same-object no-op", "[moveexecutor][case-only-rename]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

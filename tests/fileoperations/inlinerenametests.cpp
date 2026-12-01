@@ -144,7 +144,7 @@ TEST_CASE("inline rename: a case-equivalent hardlink alias is not mistaken for a
 }
 #endif
 
-TEST_CASE("inline rename: a file-like collision needs confirmation, then replaces", "[inlinerename]")
+TEST_CASE("inline rename: a file-like collision replaces only after confirmation", "[inlinerename]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

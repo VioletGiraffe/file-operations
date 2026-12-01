@@ -103,7 +103,7 @@ Decision askWith(CFileOperationPrompt& prompt, const std::function<void(CFileOpe
 
 } // namespace
 
-TEST_CASE("prompt: every normative row renders exactly the delivered actions, in order", "[fileoperationprompt]")
+TEST_CASE("prompt: every normative row renders exactly the delivered actions in order", "[fileoperationprompt]")
 {
 	using enum IssueKind;
 	const struct

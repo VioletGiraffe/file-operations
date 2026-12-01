@@ -71,7 +71,7 @@ TEST_CASE("compareFileContents: random files compared with copies of themselves 
 	std::cout << "Total time taken to process 500 randomly sized files: " << (float)timer.elapsed() / 1000.0f;
 }
 
-TEST_CASE("compareFileContents: random files differ from other random files, and from copies with one byte changed", "[filecontentcomparison][randomdata]")
+TEST_CASE("compareFileContents: random files differ from other random files and from copies with one byte changed", "[filecontentcomparison][randomdata]")
 {
 	QTemporaryDir sourceDirectory;
 	CRandomDataGenerator gen;
@@ -176,7 +176,7 @@ QString writeStream(const QString& filePath, const QString& name, const QByteArr
 
 } // namespace
 
-TEST_CASE("compareFileContents: two empty files are equal, with no progress reported", "[filecontentcomparison]")
+TEST_CASE("compareFileContents: two empty files are equal with no progress reported", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
 	REQUIRE(dir.isValid());
@@ -187,7 +187,7 @@ TEST_CASE("compareFileContents: two empty files are equal, with no progress repo
 	CHECK(progressReports == 0);
 }
 
-TEST_CASE("compareFileContents: files of different sizes differ, an empty one included", "[filecontentcomparison]")
+TEST_CASE("compareFileContents: files of different sizes differ; an empty one included", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
 	REQUIRE(dir.isValid());
@@ -201,7 +201,7 @@ TEST_CASE("compareFileContents: files of different sizes differ, an empty one in
 	CHECK(compareFileContents(longer, shorter) == ContentComparisonResult::Different);
 }
 
-TEST_CASE("compareFileContents: files of the same size differ by a single byte anywhere, either side of a block boundary included", "[filecontentcomparison]")
+TEST_CASE("compareFileContents: files of the same size differ by a single byte anywhere including either side of a block boundary", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
 	REQUIRE(dir.isValid());
@@ -221,7 +221,7 @@ TEST_CASE("compareFileContents: files of the same size differ by a single byte a
 	CHECK(compareFileContents(b, a) == ContentComparisonResult::Different);
 }
 
-TEST_CASE("compareFileContents: equal files of several blocks are equal, the progress adding up to their size a block at a time", "[filecontentcomparison]")
+TEST_CASE("compareFileContents: equal files of several blocks are equal with the progress adding up to their size a block at a time", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
 	REQUIRE(dir.isValid());
@@ -255,7 +255,7 @@ TEST_CASE("compareFileContents: a file is equal to itself", "[filecontentcompari
 	CHECK(compareFileContents(a, a) == ContentComparisonResult::Equal);
 }
 
-TEST_CASE("compareFileContents: a file that does not exist, or a folder, is an error on either side", "[filecontentcomparison]")
+TEST_CASE("compareFileContents: a file that does not exist or a folder is an error on either side", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
 	REQUIRE(dir.isValid());
@@ -276,7 +276,7 @@ TEST_CASE("compareFileContents: a file that does not exist, or a folder, is an e
 	}
 }
 
-TEST_CASE("compareFileContents: an abort stops before the next block, and the comparison reports it rather than a result", "[filecontentcomparison]")
+TEST_CASE("compareFileContents: an abort stops before the next block; the comparison reports it rather than a result", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
 	REQUIRE(dir.isValid());

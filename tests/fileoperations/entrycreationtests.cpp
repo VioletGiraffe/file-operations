@@ -25,7 +25,7 @@ bool isDirectory(const QString& path)
 
 } // namespace
 
-TEST_CASE("createNewFolder: a name, a chain, and an existing folder", "[entrycreation]")
+TEST_CASE("createNewFolder: a name / a chain / an existing folder", "[entrycreation]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -106,7 +106,7 @@ TEST_CASE("createNewFolder: Windows separates a chain on a backslash too", "[ent
 }
 #endif
 
-TEST_CASE("createNewFile: a new file, an existing entry, an unusable name", "[entrycreation]")
+TEST_CASE("createNewFile: a new file / an existing entry / an unusable name", "[entrycreation]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

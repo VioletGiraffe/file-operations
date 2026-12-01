@@ -79,7 +79,7 @@ TEST_CASE("Test hooks: forced error is one-shot and per-point", "[testhooks]")
 	CHECK(scope.arrivalCount(Point::SelfTest1) == 2);
 }
 
-TEST_CASE("Test hooks: a repeat-count forced error fails that many times, then passes through", "[testhooks]")
+TEST_CASE("Test hooks: a repeat-count forced error fails that many times before passing through", "[testhooks]")
 {
 	CFaultHookScope scope;
 	scope.forceNativeError(Point::SelfTest1, testErrorCode, 3);

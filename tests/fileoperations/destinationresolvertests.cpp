@@ -316,7 +316,7 @@ TEST_CASE("the policy table is exhaustive and exact", "[decisions]")
 // Remembered decisions in the execution context
 //
 
-TEST_CASE("remembered decisions: storage, replay, and isolation", "[decisions]")
+TEST_CASE("remembered decisions: storage / replay / isolation", "[decisions]")
 {
 	const OperationIssue replacementIssue{ IssueKind::FileReplacement,
 		fakeSnapshot(OperationEntryKind::RegularFile, "src/a.bin"), fakeSnapshot(OperationEntryKind::RegularFile, "dest/a.bin"), {} };
@@ -503,7 +503,7 @@ TEST_CASE("execution context: summary accumulation is bounded", "[decisions]")
 // The destination resolver matrix
 //
 
-TEST_CASE("file resolver: absent, same object, and file collisions", "[resolver]")
+TEST_CASE("file resolver: absent / same object / file collisions", "[resolver]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -805,7 +805,7 @@ TEST_CASE("file resolver: destination links are entries", "[resolver][link]")
 	}
 }
 
-TEST_CASE("directory resolver: absent, merge positions, and mismatches", "[resolver]")
+TEST_CASE("directory resolver: absent / merge positions / mismatches", "[resolver]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1183,7 +1183,7 @@ TEST_CASE("into-directory mapping happens before collision classification", "[re
 	CHECK(decisions.seenRequests[0].issue.kind == IssueKind::FileReplacement);
 }
 
-TEST_CASE("request: link handling applies to a copy, a move always keeps its links", "[request][link]")
+TEST_CASE("request: link handling applies to a copy; a move always keeps its links", "[request][link]")
 {
 	const QString source = QDir::tempPath() % "/a.bin";
 	const QString destination = QDir::tempPath() % "/dest";

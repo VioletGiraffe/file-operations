@@ -93,7 +93,7 @@ TEST_CASE("cross-volume transfer: copy then move against a real second volume", 
 	}
 }
 
-TEST_CASE("crossDevicePredicted: a real second volume, reached directly and through a directory link", "[crossvolume]")
+TEST_CASE("crossDevicePredicted: a real second volume reached directly and through a directory link", "[crossvolume]")
 {
 	if (!qEnvironmentVariableIsSet(secondVolumeVariable))
 	{

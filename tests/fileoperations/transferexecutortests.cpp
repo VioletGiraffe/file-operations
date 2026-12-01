@@ -53,7 +53,7 @@ constexpr int multiPortionFileSize = 1'500'000;
 
 } // namespace
 
-TEST_CASE("copy executor: files, trees, and multiple roots", "[executor]")
+TEST_CASE("copy executor: files / trees / multiple roots", "[executor]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1328,7 +1328,7 @@ TEST_CASE("copy executor: a copied link keeps its own times", "[executor][link]"
 	}
 }
 
-TEST_CASE("copy executor: with CopyTargets, links materialize", "[executor][link]")
+TEST_CASE("copy executor with CopyTargets: links materialize", "[executor][link]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1397,7 +1397,7 @@ TEST_CASE("copy executor: an Other entry is skippable", "[executor]")
 }
 #endif
 
-TEST_CASE("copy executor: with CopyTargets, a cycle-terminated directory link materializes as an empty directory", "[executor][link]")
+TEST_CASE("copy executor with CopyTargets: a cycle-terminated directory link materializes as an empty directory", "[executor][link]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -1510,7 +1510,7 @@ TEST_CASE("copy executor: warnings beyond the representative cap keep an exact c
 	CHECK(script.seenRequests.empty()); // Warnings never await a decision
 }
 
-TEST_CASE("copy executor: a failed staging cleanup is a warning, not a failure", "[executor]")
+TEST_CASE("copy executor: a failed staging cleanup is a warning and not a failure", "[executor]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());

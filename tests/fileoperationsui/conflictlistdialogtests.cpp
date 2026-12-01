@@ -394,7 +394,7 @@ TEST_CASE("conflict list: a row's context menu shows or copies each side's full 
 	}
 }
 
-TEST_CASE("conflict list: a fresh plan with existing entries opens compact, others open the list", "[conflictlist]")
+TEST_CASE("conflict list: a fresh plan with existing entries opens compact; others open the list", "[conflictlist]")
 {
 	SECTION("fresh: the breakdown and the whole-plan buttons")
 	{

@@ -119,7 +119,7 @@ uint32_t entryPermissionMode(const QString& path)
 // The successful lifecycle
 //
 
-TEST_CASE("staged copy: empty, one-chunk, and multi-chunk files", "[stagedcopy]")
+TEST_CASE("staged copy: empty / one-chunk / multi-chunk files", "[stagedcopy]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -791,7 +791,7 @@ TEST_CASE("staged copy: replacing a hard-link alias replaces only that pathname"
 }
 
 #ifndef _WIN32
-TEST_CASE("staged copy: replacing a symlink destination replaces the link entry, not the target", "[stagedcopy][link]")
+TEST_CASE("staged copy: replacing a symlink destination replaces the link entry and not the target", "[stagedcopy][link]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
@@ -819,7 +819,7 @@ TEST_CASE("staged copy: replacing a symlink destination replaces the link entry,
 // Preallocation and durability policies
 //
 
-TEST_CASE("staged copy: unsupported preallocation is best-effort, real exhaustion is fatal", "[stagedcopy]")
+TEST_CASE("staged copy: unsupported preallocation is best-effort; real exhaustion is fatal", "[stagedcopy]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
