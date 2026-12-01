@@ -17,6 +17,7 @@ DISABLE_COMPILER_WARNINGS
 RESTORE_COMPILER_WARNINGS
 
 #include <algorithm>
+#include <atomic>
 
 // The final names planned into one destination directory. Two items planned onto one name is a collision execution
 // would prompt for; where a rename caused it, the planner refuses that rename instead.
@@ -894,6 +895,21 @@ NodeOutcome CTransferExecutor::transferLeafNode(const SourceNode& node, CEntryPa
 			makeWritableAuthorized = std::get<bool>(preflight);
 		}
 
+		if (use.keepIfIdentical)
+		{
+			const DestinationContents contents = compareWithDestination(node.entry, use.path);
+			if (contents == DestinationContents::Cancelled)
+				return NodeOutcome::Cancelled;
+			if (contents == DestinationContents::Identical)
+			{
+				if (_requestKind == TransferKind::Copy)
+					return currentEntryAlreadySatisfied();
+				// A move ends Completed: moveDirectoryContents keeps the source folder of any other outcome.
+				// The destination is not flushed before its source is removed: see "Known defects" in doc/architecture.md.
+				return removesOwnedSource ? removePublishedSourceWithPolicy(node.entry, use.path, makeWritableAuthorized.value_or(false)) : completeCurrentEntry();
+			}
+		}
+
 		const auto sourceAction = removesOwnedSource ? PublishedSourceAction::RemoveOwnedSource : PublishedSourceAction::RetainSource;
 		const auto outcome = recreatedLink
 			? linkCopyWithPolicy(node.entry, use.path, use.replacement, sourceAction)
@@ -1180,6 +1196,29 @@ std::optional<NodeOutcome> CTransferExecutor::stagedFileTransferWithPolicy(const
 	}
 }
 
+CTransferExecutor::DestinationContents CTransferExecutor::compareWithDestination(const EntrySnapshot& source, const CEntryPath& destination)
+{
+	_context.progress().setCurrentEntry(source.path, source.size);
+	_context.publishProgressSnapshot();
+
+	if (!_contentComparer)
+		_contentComparer.emplace();
+
+	std::atomic<bool> cancelled{ false };
+	const ContentComparisonResult result = _contentComparer->compare(source.path.value(), destination.value(), cancelled, [this, &cancelled](const uint64_t bytesCompared) {
+		_context.progress().fileTransferAdvanced(bytesCompared);
+		_context.publishProgressSnapshot();
+		if (!_context.checkpoint())
+			cancelled = true;
+	});
+
+	if (result == ContentComparisonResult::Equal && !cancelled)
+		return DestinationContents::Identical;
+
+	_context.progress().currentEntryAbandoned();
+	return cancelled ? DestinationContents::Cancelled : DestinationContents::Different;
+}
+
 std::optional<NodeOutcome> CTransferExecutor::linkCopyWithPolicy(const EntrySnapshot& source, const CEntryPath& destination,
 	const ReplacementMode replacement, const PublishedSourceAction sourceAction)
 {
@@ -1256,6 +1295,15 @@ NodeOutcome CTransferExecutor::completeCurrentEntry()
 	_context.progress().clearCurrentEntry();
 	_context.publishProgressSnapshot();
 	return NodeOutcome::Completed;
+}
+
+NodeOutcome CTransferExecutor::currentEntryAlreadySatisfied()
+{
+	_context.addAlreadySatisfiedItems(1);
+	_context.progress().itemCompleted();
+	_context.progress().clearCurrentEntry();
+	_context.publishProgressSnapshot();
+	return NodeOutcome::AlreadySatisfied;
 }
 
 NodeOutcome CTransferExecutor::skipCurrentEntry(const uint64_t plannedBytes)

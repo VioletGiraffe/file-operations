@@ -108,15 +108,20 @@ DestinationChoice resolveEntryDestination(COperationExecutionContext& context, c
 			continue;
 		}
 
-		switch (std::get<DecisionAction>(outcome))
+		switch (const DecisionAction action = std::get<DecisionAction>(outcome))
 		{
 		case DecisionAction::Replace:
+		case DecisionAction::ReplaceIfDifferent:
+		{
 			assert_debug_only(!cannotReplace);
-			return UseDestination{ mv(proposed), ReplacementMode::ReplaceExistingFile };
+			const bool keepIfIdentical = action == DecisionAction::ReplaceIfDifferent && source.kind == OperationEntryKind::RegularFile
+				&& destinationEntry.kind == OperationEntryKind::RegularFile && destinationEntry.size == source.size;
+			return UseDestination{ mv(proposed), ReplacementMode::ReplaceExistingFile, keepIfIdentical };
+		}
 		case DecisionAction::Skip:
 			return SkipNode{};
 		default:
-			assert_debug_only(std::get<DecisionAction>(outcome) == DecisionAction::Cancel);
+			assert_debug_only(action == DecisionAction::Cancel);
 			return CancelOperation{};
 		}
 	}

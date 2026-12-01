@@ -37,7 +37,8 @@ namespace
 {
 
 // Presentation order of the action buttons; only the actions some row of the plan allows get a button.
-constexpr std::array plannableActionOrder{ DecisionAction::Replace, DecisionAction::Merge, DecisionAction::MakeWritable, DecisionAction::Rename, DecisionAction::Skip };
+constexpr std::array plannableActionOrder{ DecisionAction::Replace, DecisionAction::ReplaceIfDifferent, DecisionAction::Merge, DecisionAction::MakeWritable,
+	DecisionAction::Rename, DecisionAction::Skip };
 
 bool actionAllowed(const IssueKind kind, const DecisionAction action)
 {
@@ -86,6 +87,7 @@ CConflictListDialog::CConflictListDialog(ConflictPlan plan, const PromptOperatio
 	connect(ui->btnShowList, &QPushButton::clicked, this, &CConflictListDialog::showList);
 	connect(ui->btnReplaceAll, &QPushButton::clicked, this, [this] { answerAllAndStart(PlanWideAnswer::ReplaceAll); });
 	connect(ui->btnReplaceOlder, &QPushButton::clicked, this, [this] { answerAllAndStart(PlanWideAnswer::ReplaceOlder); });
+	connect(ui->btnReplaceDifferent, &QPushButton::clicked, this, [this] { answerAllAndStart(PlanWideAnswer::ReplaceDifferent); });
 	connect(ui->btnSkipAll, &QPushButton::clicked, this, [this] { answerAllAndStart(PlanWideAnswer::SkipAll); });
 	connect(ui->btnQuickRename, &QPushButton::clicked, this, [this] {
 		if (askRowRename(_model.planRow(_model.index(0, 0))))
@@ -114,11 +116,13 @@ CConflictListDialog::CConflictListDialog(ConflictPlan plan, const PromptOperatio
 	{
 		ui->btnReplaceAll->setText(tr("Merge"));
 		ui->btnReplaceOlder->hide();
+		ui->btnReplaceDifferent->hide();
 		ui->btnSkipAll->hide();
 	}
 	else if (_model.rowsTotal() == 1)
 	{
 		ui->btnReplaceAll->setText(tr("Replace"));
+		ui->btnReplaceDifferent->setText(fileOperationActionLabel(DecisionAction::ReplaceIfDifferent, _operation));
 		ui->btnSkipAll->setText(tr("Skip"));
 	}
 	// Renaming the one top-level entry answers every row under it too
@@ -296,6 +300,7 @@ void CConflictListDialog::showList()
 	ui->btnShowList->hide();
 	ui->btnReplaceAll->hide();
 	ui->btnReplaceOlder->hide();
+	ui->btnReplaceDifferent->hide();
 	ui->btnSkipAll->hide();
 	ui->btnQuickRename->hide();
 	ui->btnReplaceAll->setDefault(false);

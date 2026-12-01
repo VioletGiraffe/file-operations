@@ -14,8 +14,9 @@ directory scanning, folder comparison, and the platform shell's own file operati
 - Copies are staged: data goes to a temporary file beside the destination, which becomes the destination by an
   atomic rename. An interrupted copy never leaves a half-written file under the real name.
 - Timestamps and permissions are preserved; folders the operation creates keep their source folder's times.
-- Collisions and failures arrive as decision requests the caller answers: replace, merge folders, rename, skip, retry,
-  make writable, cancel. Replace, merge, skip and make writable can apply to all remaining matching cases.
+- Collisions and failures arrive as decision requests the caller answers: replace, replace only a file whose contents
+  differ, merge folders, rename, skip, retry, make writable, cancel. Both replacements, merge, skip and make writable
+  can apply to all remaining matching cases.
 - Progress in bytes for transfers and in items for delete, with speed and time remaining. Totals become exact once the
   source trees are scanned.
 - Links are entries of their own: delete and move act on the link, copy recreates it storing the same target or on

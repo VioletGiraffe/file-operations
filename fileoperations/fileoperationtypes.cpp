@@ -127,7 +127,7 @@ AllowedActions allowedActionsFor(const IssueKind kind)
 	switch (kind)
 	{
 	case IssueKind::FileReplacement:
-		return { Replace, Rename, Skip, Cancel };
+		return { Replace, ReplaceIfDifferent, Rename, Skip, Cancel };
 	case IssueKind::RootDirectoryMerge:
 		return { Merge, Rename, Skip, Cancel };
 	case IssueKind::TypeMismatch:
@@ -152,7 +152,7 @@ bool isActionRememberable(const IssueKind kind, const DecisionAction action)
 	switch (kind)
 	{
 	case IssueKind::FileReplacement:
-		return action == Replace || action == Skip;
+		return action == Replace || action == ReplaceIfDifferent || action == Skip;
 	case IssueKind::RootDirectoryMerge:
 		return action == Merge || action == Skip;
 	case IssueKind::TypeMismatch:
@@ -223,6 +223,7 @@ std::optional<DecisionAction> planWideActionFor(const PlannedConflict& conflict,
 	switch (answer)
 	{
 	case PlanWideAnswer::ReplaceAll: return DecisionAction::Replace;
+	case PlanWideAnswer::ReplaceDifferent: return DecisionAction::ReplaceIfDifferent;
 	case PlanWideAnswer::SkipAll: return DecisionAction::Skip;
 	case PlanWideAnswer::ReplaceOlder:
 		// Only the times decide: an unknown time, or the same time with a different size, is left for the user

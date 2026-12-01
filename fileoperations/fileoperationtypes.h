@@ -231,6 +231,7 @@ enum class DecisionAction
 {
 	Skip,
 	Replace,
+	ReplaceIfDifferent, // Replace, unless the destination is a regular file with the source's contents
 	Merge,
 	MakeWritable,
 	Rename,
@@ -335,6 +336,7 @@ enum class PlanWideAnswer
 {
 	ReplaceAll,
 	ReplaceOlder, // Replaces an older destination, skips a newer or identical one
+	ReplaceDifferent, // DecisionAction::ReplaceIfDifferent for every file
 	SkipAll
 };
 

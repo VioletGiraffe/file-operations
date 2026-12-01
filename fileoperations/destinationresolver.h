@@ -14,6 +14,8 @@ struct UseDestination
 {
 	CEntryPath path;
 	ReplacementMode replacement;
+	// DecisionAction::ReplaceIfDifferent for a regular file over a regular file of the same size
+	bool keepIfIdentical = false;
 };
 
 struct MergeDirectory

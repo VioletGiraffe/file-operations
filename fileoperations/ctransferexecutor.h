@@ -4,11 +4,14 @@
 #include "destinationresolver.h"
 #include "sourcetreebuilder.h"
 
+#include "foldercomparison/filecontentcomparison.h"
+
 
 // Submodule includes
 #include "filesystem_types.hpp" // thin_io: entry_identity
 
 
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -108,6 +111,16 @@ private:
 	[[nodiscard]] std::optional<NodeOutcome> stagedFileTransferWithPolicy(const EntrySnapshot& source, const CEntryPath& destination,
 		ReplacementMode replacement, PublishedSourceAction sourceAction, bool makeWritableAuthorized);
 
+	// The check before a replacement that keeps an identical destination. Shown in progress like a transfer.
+	enum class DestinationContents
+	{
+		Identical,
+		// Also when either file could not be read: the replacement reports that
+		Different,
+		Cancelled
+	};
+	[[nodiscard]] DestinationContents compareWithDestination(const EntrySnapshot& source, const CEntryPath& destination);
+
 	// The link counterpart of stagedFileTransferWithPolicy: one copy of the link as itself per attempt.
 	[[nodiscard]] std::optional<NodeOutcome> linkCopyWithPolicy(const EntrySnapshot& source, const CEntryPath& destination,
 		ReplacementMode replacement, PublishedSourceAction sourceAction);
@@ -126,6 +139,8 @@ private:
 	// The end of the single entry progress shows as current: counted in the summary and in progress, then cleared.
 	[[nodiscard]] NodeOutcome completeCurrentEntry();
 	[[nodiscard]] NodeOutcome skipCurrentEntry(uint64_t plannedBytes);
+	// Requires the entry's bytes already counted in progress, as compareWithDestination leaves them.
+	[[nodiscard]] NodeOutcome currentEntryAlreadySatisfied();
 
 	// --- Copy ---
 
@@ -171,6 +186,7 @@ private:
 
 	COperationExecutionContext& _context;
 	CTransferBuffer _transferBuffer;
+	std::optional<CFileContentComparer> _contentComparer; // Created by the first comparison: it holds 16 MB of buffers
 
 	TransferKind _requestKind = TransferKind::Copy;
 	LinkTransferMode _linkMode = LinkTransferMode::CopyLinks;

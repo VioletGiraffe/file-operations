@@ -100,6 +100,20 @@ inline Decision act(const DecisionAction action, const DecisionScope scope = Dec
 	return Decision{ action, scope, {} };
 }
 
+// Answers a plan the way a front end's plan-wide button does; a row the answer does not decide stays unanswered.
+inline std::function<std::optional<ConflictResolutions>(const ConflictPlan&)> planWideAnswer(const PlanWideAnswer answer)
+{
+	return [answer](const ConflictPlan& plan) -> std::optional<ConflictResolutions> {
+		ConflictResolutions resolutions;
+		for (const PlannedConflict& conflict : plan)
+		{
+			const auto action = planWideActionFor(conflict, answer);
+			resolutions.push_back(action ? std::optional{ Decision{ *action } } : std::nullopt);
+		}
+		return resolutions;
+	};
+}
+
 // Changing this silently un-tests a boundary: the random-tree recipe in transferexecutortests.cpp sizes files on it.
 inline constexpr uint64_t defaultTransferChunkSize = 64 * 1024;
 

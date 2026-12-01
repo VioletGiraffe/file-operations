@@ -793,6 +793,91 @@ TEST_CASE("copy executor: authorized replacement publishes over a read-only dest
 }
 #endif
 
+TEST_CASE("copy executor: Replace if different keeps a destination with the same contents", "[executor]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	const QByteArray contents = patternedContents(5000);
+	QByteArray lastByteChanged = contents;
+	lastByteChanged.back() = static_cast<char>(lastByteChanged.back() ^ 1);
+	REQUIRE(QDir{}.mkpath(base % "/src"));
+	REQUIRE(QDir{}.mkpath(base % "/dest/src"));
+	for (const char* name : { "/same.bin", "/changed.bin", "/resized.bin" })
+		writeTestFile(base % "/src" % name, contents);
+	writeTestFile(base % "/dest/src/same.bin", contents);
+	writeTestFile(base % "/dest/src/changed.bin", lastByteChanged);
+	writeTestFile(base % "/dest/src/resized.bin", QByteArray{ "OLD" });
+
+	CFaultHookScope hooks;
+	OperationScript script;
+	script.answerPlan = planWideAnswer(PlanWideAnswer::ReplaceDifferent);
+
+	SECTION("only the files that differ are copied")
+	{
+		const auto summary = runCopy(script, { base % "/src" }, DestinationIntent::IntoDirectory, base % "/dest");
+
+		CHECK(summary.status == CompletionStatus::Completed);
+		CHECK(summary.alreadySatisfiedItems == 1);
+		CHECK(summary.skippedItems == 0);
+		CHECK(summary.failedItems == 0);
+		CHECK(summary.transferredBytes == 10000); // Compared bytes are not transferred ones
+		CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 2);
+		for (const char* name : { "/same.bin", "/changed.bin", "/resized.bin" })
+			CHECK(readFileContents(base % "/dest/src" % name) == contents);
+
+		REQUIRE(!script.progress.empty());
+		CHECK(script.progress.back().bytesProcessed == 15000);
+		for (const ProgressSnapshot& snapshot : script.progress)
+			CHECK(snapshot.bytesProcessed <= 15000);
+	}
+
+	SECTION("cancelling during the comparison leaves the file undecided")
+	{
+		script.cancelAtCheckpoint = [&script] {
+			if (script.progress.empty() || !script.progress.back().currentEntry)
+				return false;
+			const ProgressSnapshot& latest = script.progress.back();
+			return latest.currentEntry->name() == QLatin1String("same.bin") && latest.currentEntryBytesProcessed > 0;
+		};
+		const auto summary = runCopy(script, { base % "/src" }, DestinationIntent::IntoDirectory, base % "/dest");
+
+		CHECK(summary.status == CompletionStatus::Cancelled);
+		CHECK(summary.alreadySatisfiedItems == 0);
+		CHECK(readFileContents(base % "/dest/src/same.bin") == contents);
+	}
+}
+
+TEST_CASE("copy executor: Replace if different un-counts the compared part of a file that turns out different", "[executor]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	// Longer than the comparison's 8 MB block: the first block compares equal and is counted before the difference is found
+	constexpr int size = 9 * 1024 * 1024;
+	const QByteArray contents(size, 'a');
+	QByteArray lastByteChanged = contents;
+	lastByteChanged.back() = 'b';
+	writeTestFile(base % "/source.bin", contents);
+	writeTestFile(base % "/destination.bin", lastByteChanged);
+
+	OperationScript script{ .decisions = { act(DecisionAction::ReplaceIfDifferent) } };
+	const auto summary = runCopy(script, { base % "/source.bin" }, DestinationIntent::ExactEntry, base % "/destination.bin");
+
+	CHECK(summary.status == CompletionStatus::Completed);
+	CHECK(summary.completedItems == 1);
+	CHECK(summary.alreadySatisfiedItems == 0);
+	CHECK(summary.transferredBytes == static_cast<uint64_t>(size));
+	CHECK(readFileContents(base % "/destination.bin") == contents);
+
+	REQUIRE(!script.progress.empty());
+	CHECK(script.progress.back().bytesProcessed == static_cast<uint64_t>(size));
+	for (const ProgressSnapshot& snapshot : script.progress)
+		CHECK(snapshot.bytesProcessed <= static_cast<uint64_t>(size));
+}
+
 TEST_CASE("copy executor: a retried publication does not push progress past the file size", "[executor]")
 {
 	QTemporaryDir tempDir;

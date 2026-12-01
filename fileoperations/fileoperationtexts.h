@@ -160,6 +160,7 @@ QString fileOperationActionLabel(const DecisionAction action, const PromptOperat
 	{
 	case Skip: return QObject::tr("Skip");
 	case Replace: return QObject::tr("Replace");
+	case ReplaceIfDifferent: return QObject::tr("Replace if different");
 	case Merge: return QObject::tr("Merge");
 	case MakeWritable:
 		return operation == PromptOperation::Move ? QObject::tr("Make writable and move") : QObject::tr("Make writable and delete");

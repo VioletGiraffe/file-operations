@@ -69,6 +69,12 @@ Important boundaries:
    - Whether a move crosses volumes is known only from a failed rename. Where the whole-root rename hit an existing
      destination, planning predicts it from the mount identities (`crossDevicePredicted()`); a wrong prediction costs
      unused plan rows or one live prompt, never a wrong write.
+9. `ReplaceIfDifferent` is Replace with one exit before the copy: a regular file of the source's size is compared
+   byte by byte (`CFileContentComparer`), and only proven equality keeps it. A file that cannot be read is replaced,
+   and the replacement reports the error.
+   - A copy counts a kept file as already satisfied.
+   - A move across volumes removes the source of a kept file, whose times stay the destination's own.
+   - A move within a volume never gets there: it renames over the destination, which gets the source's times.
 
 Exclusive publication degrades to a check followed by rename when the filesystem lacks an exclusive-rename
 primitive. This preserves compatibility but admits a narrow external race. Publication also relies on normal
@@ -83,6 +89,8 @@ Known defects:
 - Same-entry detection (`checkSameEntry`) compares a volume serial number plus a file ID. Two volumes cloned from one
   image share both, so an entry and its counterpart on the other volume compare as one entry. A copy or move between
   them reports such an item as already satisfied and transfers nothing.
+- A move across volumes that keeps an identical destination (`ReplaceIfDifferent`) removes the source without flushing
+  that destination. A power failure can lose a file that was written to the destination seconds before. Accepted.
 - On Windows, a source replaced by another file between reading its metadata and copying it gives a copy with the new
   file's contents and the old one's times and attributes: `CopyFileEx` opens the source again by its path. Accepted.
 - On FAT32, a copied file can keep the creation time of a file recently deleted under the same name. Windows
@@ -127,8 +135,8 @@ operation, and keep a completed summary visible only when it needs attention. Cl
 later display but does not weaken job/listener lifetime requirements.
 
 `CConflictListDialog` presents the conflict plan. A fresh plan with existing files or folders opens compact: counts by
-kind and comparison, and Replace all / Replace older / Skip all, which merge every folder, answer the file replacements,
-and start; a plan with one top-level file or folder also offers Rename. Rows a button cannot answer (other kinds, and
+kind and comparison, and Replace all / Replace older / Replace different / Skip all, which merge every folder, answer
+the file replacements, and start; a plan with one top-level file or folder also offers Rename. Rows a button cannot answer (other kinds, and
 for Replace older, times that do not decide) open the list with those rows selected. The list: `CConflictListModel`
 shows the rows as a two-level tree (a row under an earlier directory row's source is its child), action buttons apply
 to the selected rows that allow the action, a Select menu picks rows by kind or comparison, and Start is enabled only
@@ -166,7 +174,8 @@ underneath. It reads uncached where the filesystem allows that; the measurements
 
 On Windows, equal contents are followed by the alternate data streams, as far as both volumes have them: a copy to FAT
 equals its source. Directories' streams are not compared. Extended attributes on Linux and macOS are not either: the
-engine does not copy them.
+engine does not copy them. Windows does not list the hidden stream of a file compressed with `compact /exe`, so compression
+alone makes no difference.
 
 ## Shell operations (`shelloperations/`)
 

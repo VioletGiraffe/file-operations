@@ -403,6 +403,7 @@ TEST_CASE("conflict list: a fresh plan with existing entries opens compact, othe
 		CHECK(!shown(dialog, "listPanel"));
 		CHECK(!shown(dialog, "btnStart"));
 		CHECK(shown(dialog, "btnReplaceOlder"));
+		CHECK(shown(dialog, "btnReplaceDifferent"));
 		CHECK(dialog.findChild<QPushButton*>(QStringLiteral("btnReplaceAll"))->isDefault());
 
 		QStringList texts;
@@ -461,12 +462,24 @@ TEST_CASE("conflict list: the whole-plan buttons merge every folder and start wh
 			CHECK((*resolutions)[fileRow]->action == DecisionAction::Skip);
 	}
 
+	SECTION("Replace different")
+	{
+		TestListDialog dialog{ replaceablePlan(), PromptOperation::Copy };
+		const auto resolutions = askWith(dialog, [](CConflictListDialog& d) { click(d, "btnReplaceDifferent"); });
+		REQUIRE(resolutions.has_value());
+		REQUIRE(resolutions->size() == 4);
+		CHECK((*resolutions)[0]->action == DecisionAction::Merge);
+		for (const size_t fileRow : { size_t{ 1 }, size_t{ 2 }, size_t{ 3 } })
+			CHECK((*resolutions)[fileRow]->action == DecisionAction::ReplaceIfDifferent);
+	}
+
 	SECTION("only folders: one Merge button")
 	{
 		ConflictPlan plan = mergePlan();
 		TestListDialog dialog{ ConflictPlan{ plan[0] }, PromptOperation::Copy };
 		CHECK(dialog.findChild<QPushButton*>(QStringLiteral("btnReplaceAll"))->text() == QStringLiteral("Merge"));
 		CHECK(!shown(dialog, "btnReplaceOlder"));
+		CHECK(!shown(dialog, "btnReplaceDifferent"));
 		CHECK(!shown(dialog, "btnSkipAll"));
 
 		const auto resolutions = askWith(dialog, [](CConflictListDialog& d) { click(d, "btnReplaceAll"); });
@@ -484,6 +497,7 @@ TEST_CASE("conflict list: a single existing file can be renamed from the compact
 		TestListDialog dialog{ singleFile, PromptOperation::Copy };
 		CHECK(shown(dialog, "btnQuickRename"));
 		CHECK(dialog.findChild<QPushButton*>(QStringLiteral("btnReplaceAll"))->text() == QStringLiteral("Replace"));
+		CHECK(dialog.findChild<QPushButton*>(QStringLiteral("btnReplaceDifferent"))->text() == QStringLiteral("Replace if different"));
 		CHECK(dialog.findChild<QPushButton*>(QStringLiteral("btnSkipAll"))->text() == QStringLiteral("Skip"));
 
 		dialog.nextName = QStringLiteral("other (2).bin");

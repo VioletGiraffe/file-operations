@@ -42,7 +42,7 @@ Decision renameTo(const QString& newName)
 TEST_CASE("conflict planning: plannable actions", "[planning]")
 {
 	using enum DecisionAction;
-	CHECK(plannableActionsFor(IssueKind::FileReplacement) == AllowedActions{ Replace, Rename, Skip });
+	CHECK(plannableActionsFor(IssueKind::FileReplacement) == AllowedActions{ Replace, ReplaceIfDifferent, Rename, Skip });
 	CHECK(plannableActionsFor(IssueKind::RootDirectoryMerge) == AllowedActions{ Merge, Rename, Skip });
 	CHECK(plannableActionsFor(IssueKind::TypeMismatch) == AllowedActions{ Rename, Skip });
 	CHECK(plannableActionsFor(IssueKind::ActionFailed) == AllowedActions{ Skip });

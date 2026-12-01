@@ -567,6 +567,61 @@ TEST_CASE("move executor: cross-device fallback", "[moveexecutor]")
 	}
 }
 
+TEST_CASE("move executor: Replace if different", "[moveexecutor]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	const QByteArray contents = patternedContents(5000);
+	REQUIRE(QDir{}.mkpath(base % "/src"));
+	REQUIRE(QDir{}.mkpath(base % "/dest/src"));
+	writeTestFile(base % "/src/same.bin", contents);
+	writeTestFile(base % "/src/changed.bin", contents);
+	writeTestFile(base % "/dest/src/same.bin", contents);
+	writeTestFile(base % "/dest/src/changed.bin", QByteArray(5000, 'x'));
+
+	CFaultHookScope hooks;
+	OperationScript script;
+	script.answerPlan = planWideAnswer(PlanWideAnswer::ReplaceDifferent);
+
+	const auto checkEverythingMoved = [&](const OperationSummary& summary) {
+		CHECK(summary.status == CompletionStatus::Completed);
+		CHECK(summary.alreadySatisfiedItems == 0);
+		CHECK(summary.skippedItems == 0);
+		CHECK(summary.failedItems == 0);
+		CHECK(entryAbsent(base % "/src"));
+		CHECK(readFileContents(base % "/dest/src/same.bin") == contents);
+		CHECK(readFileContents(base % "/dest/src/changed.bin") == contents);
+	};
+
+	SECTION("across volumes an identical file is not copied, and its source is removed")
+	{
+		hooks.forceNativeError(Point::RenameEntry_Native, crossDeviceCode);
+		checkEverythingMoved(runMove(script, { base % "/src" }, DestinationIntent::IntoDirectory, base % "/dest"));
+		CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 1);
+	}
+
+	SECTION("across volumes a read-only source of an identical file is removed once made writable")
+	{
+		if (readOnlySemanticsUnavailable())
+			return;
+
+		setFileReadOnly(base % "/src/same.bin", true);
+		hooks.forceNativeError(Point::RenameEntry_Native, crossDeviceCode);
+		script.decisions = { act(DecisionAction::MakeWritable) }; // The plan-wide answer leaves that row for execution
+		checkEverythingMoved(runMove(script, { base % "/src" }, DestinationIntent::IntoDirectory, base % "/dest"));
+		CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 1);
+		CHECK(script.seenRequests.size() == 1);
+	}
+
+	SECTION("on one volume every file is renamed over its destination, uncompared")
+	{
+		checkEverythingMoved(runMove(script, { base % "/src" }, DestinationIntent::IntoDirectory, base % "/dest"));
+		CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 0);
+	}
+}
+
 TEST_CASE("move executor: merge with per-child renames", "[moveexecutor]")
 {
 	QTemporaryDir tempDir;

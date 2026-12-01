@@ -1,4 +1,4 @@
-// WP3: typed requests and factories, the six-row normative decision table, remembered decisions in the
+// WP3: typed requests and factories, the normative decision table, remembered decisions in the
 // execution context, and the destination resolver's complete collision matrix.
 
 #include "fileoperations/destinationresolver.h"
@@ -279,7 +279,7 @@ TEST_CASE("request factory: root transfer intents", "[requests]")
 // The normative policy table
 //
 
-TEST_CASE("the six-row policy table is exhaustive and exact", "[decisions]")
+TEST_CASE("the policy table is exhaustive and exact", "[decisions]")
 {
 	using enum DecisionAction;
 
@@ -289,7 +289,7 @@ TEST_CASE("the six-row policy table is exhaustive and exact", "[decisions]")
 		AllowedActions allowed;
 		std::vector<DecisionAction> rememberable;
 	} rows[]{
-		{ IssueKind::FileReplacement, { Replace, Rename, Skip, Cancel }, { Replace, Skip } },
+		{ IssueKind::FileReplacement, { Replace, ReplaceIfDifferent, Rename, Skip, Cancel }, { Replace, ReplaceIfDifferent, Skip } },
 		{ IssueKind::RootDirectoryMerge, { Merge, Rename, Skip, Cancel }, { Merge, Skip } },
 		{ IssueKind::TypeMismatch, { Rename, Skip, Cancel }, { Skip } },
 		{ IssueKind::ActionFailed, { Retry, Skip, Cancel }, { Skip } },
@@ -297,7 +297,7 @@ TEST_CASE("the six-row policy table is exhaustive and exact", "[decisions]")
 		{ IssueKind::UnsupportedEntry, { Skip, Cancel }, { Skip } },
 		{ IssueKind::LinksUnsupported, { CopyLinkTargets, Skip, Cancel }, {} },
 	};
-	constexpr DecisionAction allActions[]{ Skip, Replace, Merge, MakeWritable, Rename, Retry, Cancel, CopyLinkTargets };
+	constexpr DecisionAction allActions[]{ Skip, Replace, ReplaceIfDifferent, Merge, MakeWritable, Rename, Retry, Cancel, CopyLinkTargets };
 
 	for (const auto& row : rows)
 	{
@@ -568,6 +568,25 @@ TEST_CASE("file resolver: absent, same object, and file collisions", "[resolver]
 		CHECK(request.allowedActions == allowedActionsFor(IssueKind::FileReplacement));
 		REQUIRE(request.issue.destination.has_value());
 		CHECK(request.issue.destination->kind == OperationEntryKind::RegularFile);
+	}
+
+	SECTION("Replace if different asks for the comparison only of a file of the same size")
+	{
+		const auto keepIfIdentical = [&](const QByteArray& destinationContents, const DecisionAction action) {
+			writeTestFile(base % "/taken.bin", destinationContents);
+			ScriptedDecisions decisions{ .script = { act(action) } };
+			auto context = scriptedContext(decisions);
+
+			const auto choice = resolveFileDestination(context, source, ep(base % "/taken.bin"));
+			const auto* use = std::get_if<UseDestination>(&choice);
+			REQUIRE(use != nullptr);
+			CHECK(use->replacement == ReplacementMode::ReplaceExistingFile);
+			return use->keepIfIdentical;
+		};
+
+		CHECK(keepIfIdentical(QByteArray{ "ABCD" }, DecisionAction::ReplaceIfDifferent));
+		CHECK(!keepIfIdentical(QByteArray{ "OLD" }, DecisionAction::ReplaceIfDifferent));
+		CHECK(!keepIfIdentical(QByteArray{ "ABCD" }, DecisionAction::Replace));
 	}
 
 	SECTION("Skip, Cancel, and cancellation-override outcomes")

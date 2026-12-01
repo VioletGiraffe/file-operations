@@ -111,7 +111,8 @@ TEST_CASE("prompt: every normative row renders exactly the delivered actions, in
 		IssueKind kind;
 		QStringList expectedButtons;
 	} rows[] = {
-		{ FileReplacement, { QStringLiteral("btnReplace"), QStringLiteral("btnRename"), QStringLiteral("btnSkip"), QStringLiteral("btnCancel") } },
+		{ FileReplacement, { QStringLiteral("btnReplace"), QStringLiteral("btnReplaceIfDifferent"), QStringLiteral("btnRename"), QStringLiteral("btnSkip"),
+			QStringLiteral("btnCancel") } },
 		{ RootDirectoryMerge, { QStringLiteral("btnMerge"), QStringLiteral("btnRename"), QStringLiteral("btnSkip"), QStringLiteral("btnCancel") } },
 		{ TypeMismatch, { QStringLiteral("btnRename"), QStringLiteral("btnSkip"), QStringLiteral("btnCancel") } },
 		{ ActionFailed, { QStringLiteral("btnRetry"), QStringLiteral("btnSkip"), QStringLiteral("btnCancel") } },

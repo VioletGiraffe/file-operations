@@ -137,6 +137,16 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="btnReplaceDifferent">
+       <property name="toolTip">
+        <string>Replaces a file unless the destination has the same contents</string>
+       </property>
+       <property name="text">
+        <string>Replace different</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="btnSkipAll">
        <property name="text">
         <string>Skip all</string>
