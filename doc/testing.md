@@ -31,6 +31,9 @@ script takes the same options as positional keywords, in the order listed here:
 | Include the slow cases | `-All` | `all` |
 | One suite, plus arguments for it | `-Suite fileoperations_test "[moveexecutor]"` | `fileoperations_test "[moveexecutor]"` |
 
+`fileoperations_test` prints "Assertion failed" lines for `cfileoperationjob.cpp` in a passing Debug run: a case submits
+invalid answers to check that `CFileOperationJob` rejects them, and each rejection reports a recoverable assertion.
+
 Every suite and its default filter live in one table at the top of each script. Each suite runs with Catch2's
 `--warn NoTests`, so a filter that matches nothing fails instead of reporting success.
 

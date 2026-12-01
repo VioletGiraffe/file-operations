@@ -675,31 +675,34 @@ static void prepareCopyFolders(const QString& destinationRoot, const std::vector
 }
 
 // First-use costs (loading CopyFileEx's machinery, the first mapping) stay out of the samples: each variant runs once on a small pair first
-static void warmUpVariants(const std::vector<const Variant*>& variants)
+static void warmUpVariants(const std::vector<const Variant*>& variants, const Roots& roots)
 {
-	QTemporaryDir folder;
-	if (!folder.isValid())
-		fail("Cannot create a temporary folder");
+	// On the measured volumes: another one may not support the variants' uncached opens
+	const QString folderTemplate = QStringLiteral("warmup-XXXXXX");
+	const QTemporaryDir sourceFolder{ QDir{ roots.source }.filePath(folderTemplate) }, destinationFolder{ QDir{ roots.destination }.filePath(folderTemplate) };
+	if (!sourceFolder.isValid() || !destinationFolder.isValid())
+		fail("Cannot create the warm-up folders in " + roots.source + " and " + roots.destination);
+
+	const Roots warmUpRoots{ sourceFolder.path(), destinationFolder.path() };
 
 	const FileSet set{ "warmup", 64ull << 10, 1 };
 	std::mt19937_64 random{ 2 };
 	std::vector<uint64_t> block(set.fileSize / sizeof(uint64_t));
 	for (const Variant* variant : variants)
 	{
-		const QString source = setFolder(folder.path(), variant->name, set);
-		const QString other = setFolder(variant->kind == Kind::Compare ? folder.path() + "/other" : copiedRoot(folder.path()), variant->name, set);
-		if (!QDir{}.mkpath(source) || !QDir{}.mkpath(other))
-			fail("Cannot create the warm-up folders in " + folder.path());
+		const auto [source, other] = jobFiles({ variant, &set }, warmUpRoots).front();
+		if (!QDir{}.mkpath(QFileInfo{ source }.path()) || !QDir{}.mkpath(QFileInfo{ other }.path()))
+			fail("Cannot create the folders of " + source + " and " + other);
 
-		QStringList paths{ source + "/0" };
+		QStringList paths{ source };
 		if (variant->kind == Kind::Compare)
-			paths.push_back(other + "/0");
+			paths.push_back(other);
 		writeRandomFile(random, block, set.fileSize, paths);
 
 		if (variant->kind == Kind::Compare)
-			(void)variant->compare(source + "/0", other + "/0");
+			(void)variant->compare(source, other);
 		else
-			variant->copy(source + "/0", other + "/0");
+			variant->copy(source, other);
 	}
 }
 
@@ -772,7 +775,8 @@ static void run(const QStringList& remountCommand, const Roots& fixedRoots, cons
 	if (!logPath.isEmpty() && !log.open(QFile::WriteOnly | QFile::Append | QFile::Text))
 		fail("Cannot open " + logPath);
 
-	warmUpVariants(variants);
+	// A remount of its own: the first round's discards what the warm-up cached
+	warmUpVariants(variants, remountCommand.isEmpty() ? fixedRoots : remountVolumes(remountCommand));
 
 	std::vector<std::vector<Sample>> samples(jobs.size());
 	std::vector<size_t> order(jobs.size());
