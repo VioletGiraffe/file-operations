@@ -2,7 +2,7 @@
 
 // Deterministic fault / barrier seam for the file-operation module.
 //
-// The module's primitives call fireHook() at named points placed immediately around their native mutation calls.
+// The module's primitives call fireHook() at named points placed immediately around their native calls.
 // Test builds define FILE_OPERATIONS_TEST_HOOKS and drive the points through CFaultHookScope:
 // a point can return a forced native error code (classified by the primitive exactly as a real native failure),
 // or block at a barrier until the test has changed filesystem state and releases it.
@@ -55,6 +55,9 @@ enum class Point : uint32_t
 	StagedCopy_ApplyMetadata_Native,
 	StagedCopy_CloseStaging_Native, // POSIX only
 	StagedCopy_RemoveStaging_Native,
+
+	// CFileContentComparer, before each block read of either file or stream. A forced code fails the read without its cached retry.
+	CompareContents_Read_Native,
 
 	PointCount_ // Not a point - registry size marker.
 };

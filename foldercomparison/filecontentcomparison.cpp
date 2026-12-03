@@ -1,5 +1,7 @@
 #include "filecontentcomparison.h"
 
+#include "fileoperations/operationtesthooks.h"
+
 // Submodule includes
 #include "compiler/compiler_warnings_control.h"
 #include "file.hpp" // thin_io
@@ -58,6 +60,9 @@ public:
 	// Fails when the file ends before offset + length.
 	[[nodiscard]] bool read(std::byte* buffer, const uint64_t offset, const uint64_t length)
 	{
+		if (OperationTestHooks::fireHook(OperationTestHooks::Point::CompareContents_Read_Native)) [[unlikely]]
+			return false;
+
 		if (readWhole(buffer, offset, length))
 			return true;
 

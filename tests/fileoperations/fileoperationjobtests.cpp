@@ -19,6 +19,7 @@ RESTORE_COMPILER_WARNINGS
 #include <errno.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -687,6 +688,49 @@ TEST_CASE("job: a pause requested while a question is pending holds the answered
 	REQUIRE(driver.pumpToCompletion());
 	CHECK(driver.summary()->status == CompletionStatus::Completed);
 	CHECK(readFileContents(base % "/dest.bin") == patternedContents(300'000));
+}
+
+TEST_CASE("job: a pause requested during a Replace if different comparison blocks before the next block", "[fileoperationjob]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	// Longer than the comparison's 8 MB block: the checkpoint after the first block is reached mid-file
+	const QByteArray contents(9 * 1024 * 1024, 'a');
+	writeTestFile(base % "/src.bin", contents);
+	writeTestFile(base % "/dest.bin", contents);
+
+	CFaultHookScope hooks;
+	hooks.armBarrier(Point::CompareContents_Read_Native);
+	CFileOperationJob job{ transferRequest(TransferKind::Copy, { base % "/src.bin" }, DestinationIntent::ExactEntry, base % "/dest.bin"), 1024 };
+	JobDriver driver{ job };
+	driver.autoCancelUnscripted = false; // Answered here, before the queued plan event is ever drained
+
+	job.start();
+	REQUIRE(waitUntil([&job] { return job.hasPendingQuestion(); }));
+	REQUIRE(job.submitConflictResolutions({ act(DecisionAction::ReplaceIfDifferent) }));
+	REQUIRE(hooks.waitForBarrier(Point::CompareContents_Read_Native, 5s));
+
+	job.setPaused(true);
+	hooks.releaseBarrier(Point::CompareContents_Read_Native);
+
+	// The first block's progress is published right before the checkpoint that holds the worker
+	REQUIRE(waitUntil([&driver] {
+		driver.drain();
+		return std::ranges::any_of(driver.events, [](const OperationEvent& event) {
+			const auto* progress = std::get_if<ProgressSnapshot>(&event);
+			return progress && progress->bytesProcessed > 0;
+		});
+	}));
+	std::this_thread::sleep_for(100ms);
+	CHECK(hooks.arrivalCount(Point::CompareContents_Read_Native) == 2); // One-sided: the first block of each file, and no more while paused
+
+	job.setPaused(false);
+	REQUIRE(driver.pumpToCompletion());
+	CHECK(driver.summary()->status == CompletionStatus::Completed);
+	CHECK(driver.summary()->alreadySatisfiedItems == 1);
+	CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 0);
 }
 
 TEST_CASE("job: an answer outside the delivered question is rejected", "[fileoperationjob]")

@@ -849,19 +849,29 @@ TEST_CASE("copy executor: Replace if different keeps a destination with the same
 	}
 }
 
-TEST_CASE("copy executor: Replace if different un-counts the compared part of a file that turns out different", "[executor]")
+TEST_CASE("copy executor: Replace if different un-counts the compared part of a file it then replaces", "[executor]")
 {
 	QTemporaryDir tempDir;
 	REQUIRE(tempDir.isValid());
 	const QString base = tempDir.path();
 
-	// Longer than the comparison's 8 MB block: the first block compares equal and is counted before the difference is found
+	// Longer than the comparison's 8 MB block: the first block compares equal and is counted before the second one decides
 	constexpr int size = 9 * 1024 * 1024;
 	const QByteArray contents(size, 'a');
-	QByteArray lastByteChanged = contents;
-	lastByteChanged.back() = 'b';
 	writeTestFile(base % "/source.bin", contents);
-	writeTestFile(base % "/destination.bin", lastByteChanged);
+
+	CFaultHookScope hooks;
+	SECTION("the second block differs")
+	{
+		QByteArray lastByteChanged = contents;
+		lastByteChanged.back() = 'b';
+		writeTestFile(base % "/destination.bin", lastByteChanged);
+	}
+	SECTION("the second block cannot be read")
+	{
+		writeTestFile(base % "/destination.bin", contents);
+		hooks.forceNativeError(Point::CompareContents_Read_Native, ioFailureCode, 1, 2); // Skips the first block of both files
+	}
 
 	OperationScript script{ .decisions = { act(DecisionAction::ReplaceIfDifferent) } };
 	const auto summary = runCopy(script, { base % "/source.bin" }, DestinationIntent::ExactEntry, base % "/destination.bin");
@@ -870,6 +880,7 @@ TEST_CASE("copy executor: Replace if different un-counts the compared part of a 
 	CHECK(summary.completedItems == 1);
 	CHECK(summary.alreadySatisfiedItems == 0);
 	CHECK(summary.transferredBytes == static_cast<uint64_t>(size));
+	CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 1);
 	CHECK(readFileContents(base % "/destination.bin") == contents);
 
 	REQUIRE(!script.progress.empty());
