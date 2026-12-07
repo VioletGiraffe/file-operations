@@ -123,6 +123,18 @@ TEST_CASE("CEntryPath: Windows root and hierarchy laws", "[entrypath]")
 	CHECK(uncRoot.child(QStringLiteral("x")).parent() == uncRoot);
 }
 
+TEST_CASE("CEntryPath: Windows ancestor replacement", "[entrypath]")
+{
+	const CEntryPath path = parsed(QStringLiteral("C:/a/b/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("C:/a")), parsed(QStringLiteral("C:/x/y"))).value() == QStringLiteral("C:/x/y/b/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("C:/a/b")), parsed(QStringLiteral("C:/a/z"))).value() == QStringLiteral("C:/a/z/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("C:/")), parsed(QStringLiteral("D:/"))).value() == QStringLiteral("D:/a/b/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("C:/a")), parsed(QStringLiteral("\\\\server\\share"))).value() == QStringLiteral("//server/share/b/c.txt"));
+
+	const CEntryPath uncPath = parsed(QStringLiteral("\\\\server\\share\\a\\b"));
+	CHECK(uncPath.withAncestorReplaced(parsed(QStringLiteral("\\\\server\\share")), parsed(QStringLiteral("C:/"))).value() == QStringLiteral("C:/a/b"));
+}
+
 TEST_CASE("CEntryPath: comparison is exact spelling", "[entrypath]")
 {
 	CHECK(!(parsed(QStringLiteral("C:/Foo/Bar")) == parsed(QStringLiteral("C:/foo/bar"))));
@@ -161,6 +173,15 @@ TEST_CASE("CEntryPath: POSIX root and hierarchy laws", "[entrypath]")
 	CHECK(file.parent().child(file.name()) == file);
 	CHECK(root.child(QStringLiteral("x")).value() == QStringLiteral("/x"));
 	CHECK(root.child(QStringLiteral("x")).parent() == root);
+}
+
+TEST_CASE("CEntryPath: POSIX ancestor replacement", "[entrypath]")
+{
+	const CEntryPath path = parsed(QStringLiteral("/a/b/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("/a")), parsed(QStringLiteral("/x/y"))).value() == QStringLiteral("/x/y/b/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("/a/b")), parsed(QStringLiteral("/a/z"))).value() == QStringLiteral("/a/z/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("/")), parsed(QStringLiteral("/q"))).value() == QStringLiteral("/q/a/b/c.txt"));
+	CHECK(path.withAncestorReplaced(parsed(QStringLiteral("/a")), parsed(QStringLiteral("/"))).value() == QStringLiteral("/b/c.txt"));
 }
 
 TEST_CASE("CEntryPath: comparison is exact spelling", "[entrypath]")

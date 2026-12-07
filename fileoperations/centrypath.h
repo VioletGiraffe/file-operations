@@ -6,6 +6,7 @@
 
 DISABLE_COMPILER_WARNINGS
 #include <QString>
+#include <QStringView>
 RESTORE_COMPILER_WARNINGS
 
 #include <optional>
@@ -23,12 +24,16 @@ public:
 	[[nodiscard]] QString name() const; // Last component; for a root, its full spelling
 	[[nodiscard]] bool isRoot() const;
 	[[nodiscard]] bool isStrictDescendantOf(const CEntryPath& ancestor) const;
+	// This path with the ancestor's spelling replaced by the replacement's. Requires isStrictDescendantOf(ancestor).
+	[[nodiscard]] CEntryPath withAncestorReplaced(const CEntryPath& ancestor, const CEntryPath& replacement) const;
 
 	// Exact spelling: a filesystem's case and normalization rules are not knowable from text. Same-entry decisions use checkSameEntry().
 	[[nodiscard]] bool operator==(const CEntryPath& other) const noexcept = default;
 
 private:
 	explicit CEntryPath(QString normalizedPath) noexcept;
+	// relative: one or more components, '/'-separated, with no leading or trailing separator
+	[[nodiscard]] CEntryPath withRelativePathAppended(QStringView relative) const;
 	friend std::optional<CEntryPath> parseOperationPath(QString path);
 
 	QString _path;

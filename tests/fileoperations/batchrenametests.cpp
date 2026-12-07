@@ -236,6 +236,50 @@ TEST_CASE("batch rename: a chain completes in any order; a cycle stays as it is"
 	}
 }
 
+TEST_CASE("batch rename: items under another item's folder are renamed in any order", "[batchrename]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+	REQUIRE(QDir{ base }.mkpath(QStringLiteral("dir/sub")));
+	writeTestFile(base % "/dir/sub/file.txt", "file");
+
+	std::vector<BatchRenameItem> items{
+		{ ep(base % "/dir"), QStringLiteral("dir2") },
+		{ ep(base % "/dir/sub"), QStringLiteral("sub2") },
+		{ ep(base % "/dir/sub/file.txt"), QStringLiteral("file2.txt") },
+	};
+
+	SECTION("each folder before the items under it") {}
+	SECTION("each folder after the items under it") { std::ranges::reverse(items); }
+
+	for (const auto& result : batchRename(items, always))
+		CHECK(statusOf(result) == InlineRenameStatus::Renamed);
+
+	CHECK(readFileContents(base % "/dir2/sub2/file2.txt") == "file");
+	CHECK(entryAbsent(base % "/dir"));
+}
+
+TEST_CASE("batch rename: an item whose new name is taken stays rejected when its folder is renamed", "[batchrename]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+	REQUIRE(QDir{ base }.mkdir(QStringLiteral("dir")));
+	writeTestFile(base % "/dir/a.txt", "a");
+	writeTestFile(base % "/dir/taken.txt", "taken");
+
+	const auto results = batchRename({
+		{ ep(base % "/dir"), QStringLiteral("dir2") },
+		{ ep(base % "/dir/a.txt"), QStringLiteral("taken.txt") },
+	}, always);
+
+	CHECK(statusOf(results[0]) == InlineRenameStatus::Renamed);
+	CHECK(statusOf(results[1]) == InlineRenameStatus::Rejected);
+	CHECK(readFileContents(base % "/dir2/a.txt") == "a");
+	CHECK(readFileContents(base % "/dir2/taken.txt") == "taken");
+}
+
 TEST_CASE("batch rename: stopping leaves the rest unattempted", "[batchrename]")
 {
 	QTemporaryDir tempDir;

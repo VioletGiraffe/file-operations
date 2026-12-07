@@ -79,5 +79,6 @@ struct BatchRenameItem
 
 // Renames each item in its own folder through inlineRename(), never replacing an existing entry.
 // An item whose new name is taken is retried once another item frees that name: a chain (1->2, 2->3) completes in any order, a cycle (1->2, 2->1) does not.
+// An item under another item's folder is renamed first, so its source path is still valid.
 // shouldContinue is called before every rename attempt; false stops the batch, and the items never attempted stay nullopt.
 [[nodiscard]] std::vector<std::optional<InlineRenameResult>> batchRename(const std::vector<BatchRenameItem>& items, const std::function<bool()>& shouldContinue);

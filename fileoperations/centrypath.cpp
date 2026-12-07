@@ -41,7 +41,12 @@ CEntryPath CEntryPath::parent() const
 CEntryPath CEntryPath::child(const QString& name) const
 {
 	assert_r(isSingleComponentName(name));
-	return _path.endsWith(QLatin1Char('/')) ? CEntryPath{ _path % name } : CEntryPath{ _path % QLatin1Char('/') % name };
+	return withRelativePathAppended(name);
+}
+
+CEntryPath CEntryPath::withRelativePathAppended(const QStringView relative) const
+{
+	return _path.endsWith(QLatin1Char('/')) ? CEntryPath{ _path % relative } : CEntryPath{ _path % QLatin1Char('/') % relative };
 }
 
 QString CEntryPath::name() const
@@ -65,6 +70,14 @@ bool CEntryPath::isStrictDescendantOf(const CEntryPath& ancestor) const
 			return false;
 		candidate = candidate.parent();
 	}
+}
+
+CEntryPath CEntryPath::withAncestorReplaced(const CEntryPath& ancestor, const CEntryPath& replacement) const
+{
+	assert_debug_only(isStrictDescendantOf(ancestor));
+	// Only the roots "/" and "C:/" end with the separator
+	const qsizetype belowAncestor = ancestor._path.endsWith(QLatin1Char('/')) ? ancestor._path.size() : ancestor._path.size() + 1;
+	return replacement.withRelativePathAppended(QStringView{ _path }.sliced(belowAncestor));
 }
 
 std::optional<CEntryPath> parseOperationPath(QString path)

@@ -134,12 +134,10 @@ QString CBatchRenamePattern::newName(const BatchRenameSource& source, const int 
 	return result;
 }
 
-std::vector<std::optional<InlineRenameResult>> batchRename(const std::vector<BatchRenameItem>& items, const std::function<bool()>& shouldContinue)
+// Returns false when shouldContinue stopped the batch
+[[nodiscard]] static bool renameItemsOfOneLevel(const std::vector<BatchRenameItem>& items, std::vector<size_t> pending,
+	std::vector<std::optional<InlineRenameResult>>& results, const std::function<bool()>& shouldContinue)
 {
-	std::vector<std::optional<InlineRenameResult>> results(items.size());
-	std::vector<size_t> pending(items.size());
-	std::iota(pending.begin(), pending.end(), size_t{ 0 });
-
 	// Another pass follows any pass that renamed something: the waiting lookup matches exact spelling, and a filesystem may not.
 	for (bool renamedAny = true; renamedAny && !pending.empty();)
 	{
@@ -151,7 +149,7 @@ std::vector<std::optional<InlineRenameResult>> batchRename(const std::vector<Bat
 			while (true)
 			{
 				if (!shouldContinue())
-					return results;
+					return false;
 
 				const BatchRenameItem& current = items[item];
 				// Rejected: the new name is taken
@@ -177,6 +175,32 @@ std::vector<std::optional<InlineRenameResult>> batchRename(const std::vector<Bat
 		}
 
 		std::erase_if(pending, [&results](const size_t item) { return results[item]->status != InlineRenameStatus::Rejected; });
+	}
+
+	return true;
+}
+
+std::vector<std::optional<InlineRenameResult>> batchRename(const std::vector<BatchRenameItem>& items, const std::function<bool()>& shouldContinue)
+{
+	// Separators counted: comparable within one root, the only place where an item can be under another
+	std::vector<qsizetype> depths;
+	depths.reserve(items.size());
+	for (const BatchRenameItem& item : items)
+		depths.push_back(item.source.value().count(u'/'));
+
+	std::vector<size_t> order(items.size());
+	std::iota(order.begin(), order.end(), size_t{ 0 });
+	// Deepest level first: renaming a folder moves the items under it away from their source paths
+	std::ranges::stable_sort(order, std::greater{}, [&depths](const size_t item) { return depths[item]; });
+
+	std::vector<std::optional<InlineRenameResult>> results(items.size());
+	// One level at a time: an item frees a name only in its own folder, which is on the same level
+	for (auto levelStart = order.begin(); levelStart != order.end();)
+	{
+		const auto levelEnd = std::find_if(levelStart, order.end(), [&](const size_t item) { return depths[item] != depths[*levelStart]; });
+		if (!renameItemsOfOneLevel(items, std::vector<size_t>(levelStart, levelEnd), results, shouldContinue))
+			break;
+		levelStart = levelEnd;
 	}
 
 	return results;
