@@ -51,6 +51,7 @@ constexpr uint64_t hiddenStagingThreshold = 512 * 1024;
 
 constexpr int maxStagingNameAttempts = 10;
 
+// The .tmp extension keeps OneDrive from uploading it ("Temporary TMP files don't sync to OneDrive"), a leftover one included
 [[nodiscard]] CEntryPath newStagingPath(const CEntryPath& destination)
 {
 	return destination.parent().child(
