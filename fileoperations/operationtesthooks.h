@@ -59,6 +59,10 @@ enum class Point : uint32_t
 	// CFileContentComparer, before each block read of either file or stream. A forced code fails the read without its cached retry.
 	CompareContents_Read_Native,
 
+	// CTransferExecutor, after the destination's status query for "replace if different". A forced code, whatever its value,
+	// makes the destination's contents read as not on this machine: no test can make a cloud placeholder.
+	ReplaceIfDifferent_DestinationNotLocal,
+
 	PointCount_ // Not a point - registry size marker.
 };
 

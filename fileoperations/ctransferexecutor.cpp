@@ -3,11 +3,14 @@
 #include "cfilesystemmutator.h"
 #include "coperationexecutioncontext.h"
 #include "linkcopy.h"
+#include "operationtesthooks.h"
+#include "thiniobridge.h"
 
 
 // Submodule includes
 #include "assert/advanced_assert.h"
 #include "compiler/compiler_warnings_control.h"
+#include "fs.hpp" // thin_io
 #include "lang/utils.hpp" // mv()
 #include "qtcore_helpers/qstring_hash.hpp" // qtutils
 
@@ -18,6 +21,7 @@ RESTORE_COMPILER_WARNINGS
 
 #include <algorithm>
 #include <atomic>
+#include <stdint.h>
 
 // The final names planned into one destination directory. Two items planned onto one name is a collision execution
 // would prompt for; where a rename caused it, the planner refuses that rename instead.
@@ -133,6 +137,35 @@ bool hasRenameAnswer(const ConflictPlan& plan)
 bool hasUnansweredRow(const ConflictPlan& plan)
 {
 	return std::ranges::any_of(plan, [](const PlannedConflict& row) { return !row.resolution || row.renameTargetTakenByAnotherItem; });
+}
+
+// Reading a destination whose contents are not on this machine downloads it; replacing it uploads the same amount either way.
+// A modification time more than 2 s from the source's makes a difference likely enough to replace it unread.
+// The tolerance covers FAT's time granularity and cloud stores with coarser times: a match only costs the download.
+bool isDestinationNotLocalWithOtherTime(const CEntryPath& source, const CEntryPath& destination)
+{
+	const auto destinationStatus = thin_io::get_entry_status(nativeCStr(thinIoPath(destination)), thin_io::link_behavior::follow);
+	if (!destinationStatus)
+		return false;
+	if (!destinationStatus->attributes.contents_not_local
+		&& !OperationTestHooks::fireHook(OperationTestHooks::Point::ReplaceIfDifferent_DestinationNotLocal))
+		return false;
+
+	const auto sourceStatus = thin_io::get_entry_status(nativeCStr(thinIoPath(source)), thin_io::link_behavior::follow);
+	if (!sourceStatus)
+		return false;
+
+	const thin_io::timestamp& sourceTime = sourceStatus->times.last_write;
+	const thin_io::timestamp& destinationTime = destinationStatus->times.last_write;
+	if (!sourceTime.is_set() || !destinationTime.is_set())
+		return false;
+
+	constexpr int64_t toleranceSeconds = 2;
+	const int64_t seconds = sourceTime.seconds - destinationTime.seconds;
+	if (seconds > toleranceSeconds + 1 || seconds < -toleranceSeconds - 1)
+		return true;
+	const int64_t nanoseconds = seconds * 1'000'000'000 + int64_t{ sourceTime.nanoseconds } - int64_t{ destinationTime.nanoseconds };
+	return nanoseconds > toleranceSeconds * 1'000'000'000 || nanoseconds < -toleranceSeconds * 1'000'000'000;
 }
 
 } // namespace
@@ -1198,6 +1231,9 @@ std::optional<NodeOutcome> CTransferExecutor::stagedFileTransferWithPolicy(const
 
 CTransferExecutor::DestinationContents CTransferExecutor::compareWithDestination(const EntrySnapshot& source, const CEntryPath& destination)
 {
+	if (isDestinationNotLocalWithOtherTime(source.path, destination))
+		return DestinationContents::Different;
+
 	_context.progress().setCurrentEntry(source.path, source.size);
 	_context.publishProgressSnapshot();
 

@@ -78,6 +78,7 @@ std::string pointName(const Point point)
 	case Point::StagedCopy_CloseStaging_Native: return "StagedCopy_CloseStaging_Native";
 	case Point::StagedCopy_RemoveStaging_Native: return "StagedCopy_RemoveStaging_Native";
 	case Point::CompareContents_Read_Native: return "CompareContents_Read_Native";
+	case Point::ReplaceIfDifferent_DestinationNotLocal: return "ReplaceIfDifferent_DestinationNotLocal";
 	case Point::PointCount_: break;
 	}
 	return "<invalid point>";

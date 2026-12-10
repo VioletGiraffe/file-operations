@@ -889,6 +889,61 @@ TEST_CASE("copy executor: Replace if different un-counts the compared part of a 
 		CHECK(snapshot.bytesProcessed <= static_cast<uint64_t>(size));
 }
 
+TEST_CASE("copy executor: Replace if different replaces a destination not on this machine unread when its time differs", "[executor]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	// The same contents: only the time rule replaces the destination
+	const QByteArray contents = patternedContents(5000);
+	writeTestFile(base % "/source.bin", contents);
+	writeTestFile(base % "/destination.bin", contents);
+	const auto sourceTimes = getEntryTimes(base % "/source.bin");
+	REQUIRE(sourceTimes);
+
+	CFaultHookScope hooks;
+	thin_io::entry_times destinationTimes;
+	destinationTimes.last_write = sourceTimes->last_write;
+	bool replacedUnread = false;
+	SECTION("not local and an hour older: replaced without a comparison")
+	{
+		hooks.forceNativeError(Point::ReplaceIfDifferent_DestinationNotLocal, ioFailureCode);
+		destinationTimes.last_write.seconds -= 3600;
+		replacedUnread = true;
+	}
+	SECTION("not local and a second newer: compared and kept")
+	{
+		hooks.forceNativeError(Point::ReplaceIfDifferent_DestinationNotLocal, ioFailureCode);
+		destinationTimes.last_write.seconds += 1;
+	}
+	SECTION("local and an hour older: compared and kept")
+	{
+		destinationTimes.last_write.seconds -= 3600;
+	}
+	REQUIRE(setEntryTimes(base % "/destination.bin", destinationTimes));
+
+	OperationScript script{ .decisions = { act(DecisionAction::ReplaceIfDifferent) } };
+	const auto summary = runCopy(script, { base % "/source.bin" }, DestinationIntent::ExactEntry, base % "/destination.bin");
+
+	CHECK(summary.status == CompletionStatus::Completed);
+	CHECK(hooks.arrivalCount(Point::ReplaceIfDifferent_DestinationNotLocal) == 1);
+	CHECK(readFileContents(base % "/destination.bin") == contents);
+	if (replacedUnread)
+	{
+		CHECK(summary.completedItems == 1);
+		CHECK(summary.alreadySatisfiedItems == 0);
+		CHECK(hooks.arrivalCount(Point::CompareContents_Read_Native) == 0);
+		CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 1);
+	}
+	else
+	{
+		CHECK(summary.alreadySatisfiedItems == 1);
+		CHECK(hooks.arrivalCount(Point::CompareContents_Read_Native) > 0);
+		CHECK(hooks.arrivalCount(Point::StagedCopy_CreateStaging_Native) == 0);
+	}
+}
+
 TEST_CASE("copy executor: a retried publication does not push progress past the file size", "[executor]")
 {
 	QTemporaryDir tempDir;

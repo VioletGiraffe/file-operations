@@ -72,6 +72,8 @@ Important boundaries:
 9. `ReplaceIfDifferent` is Replace with one exit before the copy: a regular file of the source's size is compared
    byte by byte (`CFileContentComparer`), and only proven equality keeps it. A file that cannot be read is replaced,
    and the replacement reports the error.
+   - A destination whose contents are only in the cloud is replaced unread when its modification time is more than 2 s
+     from the source's: reading it would download it, and replacing it uploads the same amount anyway.
    - A copy counts a kept file as already satisfied.
    - A move across volumes removes the source of a kept file, whose times stay the destination's own.
    - A move within a volume never gets there: it renames over the destination, which gets the source's times.
