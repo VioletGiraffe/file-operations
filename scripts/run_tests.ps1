@@ -43,6 +43,7 @@ function Fail-Environment([string]$message)
 }
 
 $repositoryRoot = Split-Path $PSScriptRoot -Parent
+$workspace = Split-Path $repositoryRoot -Parent # Holds the dependencies and bin
 
 # The Qt kit, the directory holding bin\qmake.exe. Its bin goes on PATH: the test executables need the Qt DLLs.
 if (-not $env:QT_ROOT_DIR)
@@ -80,8 +81,11 @@ if (-not $NoBuild)
 	}
 
 	# A kept .qmake.stash pins the toolchain probed when it was written, so every run probes the current one instead.
-	# One is written per subproject build directory, and qmake also searches upward, so the sweep covers the repository.
-	Get-ChildItem $repositoryRoot -Recurse -Force -Filter '.qmake.stash' -ErrorAction SilentlyContinue | Remove-Item -Force
+	# One is written per subproject build directory, the dependencies' included, and qmake also searches upward.
+	foreach ($directory in $repositoryRoot, (Join-Path $workspace 'qtutils'), (Join-Path $workspace 'cpputils'), (Join-Path $workspace 'cpp-template-utils'), (Join-Path $workspace 'thin_io'))
+	{
+		Get-ChildItem $directory -Recurse -Force -Filter '.qmake.stash' -ErrorAction SilentlyContinue | Remove-Item -Force
+	}
 
 	Push-Location (Join-Path $repositoryRoot 'tests')
 	try
@@ -97,7 +101,7 @@ if (-not $NoBuild)
 
 if ($BuildOnly) { exit 0 }
 
-$binaries = Join-Path (Split-Path $repositoryRoot -Parent) "bin\$Configuration"
+$binaries = Join-Path $workspace "bin\$Configuration"
 $ran = @()
 $failed = @()
 
