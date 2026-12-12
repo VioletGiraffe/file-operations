@@ -168,14 +168,14 @@ void CConflictListDialog::addRowActions(QMenu& menu, const size_t planRow)
 
 	const OperationIssue& issue = _model.conflict(planRow).issue;
 	addEntryActions(issue.source.path,
-		textForPlatform<QString>(tr("Open source in Explorer"), tr("Reveal source in Finder"), tr("Show source in file manager")),
-		tr("Copy full source path"));
+		textForPlatform<QString>(tr("Open Source in Explorer"), tr("Reveal Source in Finder"), tr("Show Source in File Manager")),
+		tr("Copy Full Source Path"));
 	if (issue.destination)
 	{
 		menu.addSeparator();
 		addEntryActions(issue.destination->path,
-			textForPlatform<QString>(tr("Open destination in Explorer"), tr("Reveal destination in Finder"), tr("Show destination in file manager")),
-			tr("Copy full destination path"));
+			textForPlatform<QString>(tr("Open Destination in Explorer"), tr("Reveal Destination in Finder"), tr("Show Destination in File Manager")),
+			tr("Copy Full Destination Path"));
 	}
 }
 

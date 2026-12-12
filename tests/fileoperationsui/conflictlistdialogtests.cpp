@@ -369,14 +369,14 @@ TEST_CASE("conflict list: a row's context menu shows or copies each side's full 
 		dialog.addRowActions(menu, 1);
 		const QStringList texts = entryTexts(menu);
 		REQUIRE(texts.size() == 4);
-		CHECK(texts[0].contains(QStringLiteral(" source in "))); // The verb and the file manager vary by platform
-		CHECK(texts[2].contains(QStringLiteral(" destination in ")));
+		CHECK(texts[0].contains(QStringLiteral(" Source in "))); // The verb and the file manager vary by platform
+		CHECK(texts[2].contains(QStringLiteral(" Destination in ")));
 
 		QClipboard* clipboard = QGuiApplication::clipboard();
 		const QString previousClipboardText = clipboard->text();
 		for (QAction* action : menu.actions())
 		{
-			if (action->text() == QStringLiteral("Copy full destination path"))
+			if (action->text() == QStringLiteral("Copy Full Destination Path"))
 				action->trigger();
 		}
 		CHECK(clipboard->text() == QDir::toNativeSeparators(testPath("dest/src/a.bin")));
@@ -390,7 +390,7 @@ TEST_CASE("conflict list: a row's context menu shows or copies each side's full 
 		QMenu menu;
 		dialog.addRowActions(menu, 0);
 		CHECK(entryTexts(menu).size() == 2);
-		CHECK(entryTexts(menu).contains(QStringLiteral("Copy full source path")));
+		CHECK(entryTexts(menu).contains(QStringLiteral("Copy Full Source Path")));
 	}
 }
 
