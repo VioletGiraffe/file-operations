@@ -1,11 +1,15 @@
 #include "batchrename.h"
 
+// Submodule includes
+#include "container/flat_map.hpp"
+
+
 DISABLE_COMPILER_WARNINGS
 #include <QHash>
 RESTORE_COMPILER_WARNINGS
 
 #include <algorithm>
-#include <numeric>
+#include <functional>
 #include <utility>
 
 namespace {
@@ -182,25 +186,18 @@ QString CBatchRenamePattern::newName(const BatchRenameSource& source, const int 
 
 std::vector<std::optional<InlineRenameResult>> batchRename(const std::vector<BatchRenameItem>& items, const std::function<bool()>& shouldContinue)
 {
-	// Separators counted: comparable within one root, the only place where an item can be under another
-	std::vector<qsizetype> depths;
-	depths.reserve(items.size());
-	for (const BatchRenameItem& item : items)
-		depths.push_back(item.source.value().count(u'/'));
-
-	std::vector<size_t> order(items.size());
-	std::iota(order.begin(), order.end(), size_t{ 0 });
 	// Deepest level first: renaming a folder moves the items under it away from their source paths
-	std::ranges::stable_sort(order, std::greater{}, [&depths](const size_t item) { return depths[item]; });
+	flat_map<qsizetype, std::vector<size_t>, std::greater<>> itemsByDepth;
+	// Separators counted: comparable within one root, the only place where an item can be under another
+	for (size_t i = 0; i < items.size(); ++i)
+		itemsByDepth[items[i].source.value().count(u'/')].push_back(i);
 
 	std::vector<std::optional<InlineRenameResult>> results(items.size());
 	// One level at a time: an item frees a name only in its own folder, which is on the same level
-	for (auto levelStart = order.begin(); levelStart != order.end();)
+	for (auto&& [depth, itemsOfLevel] : itemsByDepth)
 	{
-		const auto levelEnd = std::find_if(levelStart, order.end(), [&](const size_t item) { return depths[item] != depths[*levelStart]; });
-		if (!renameItemsOfOneLevel(items, std::vector<size_t>(levelStart, levelEnd), results, shouldContinue))
+		if (!renameItemsOfOneLevel(items, std::move(itemsOfLevel), results, shouldContinue))
 			break;
-		levelStart = levelEnd;
 	}
 
 	return results;
