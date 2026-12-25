@@ -10,15 +10,22 @@
 
 // Submodule includes
 #include "assert/advanced_assert.h"
+#include "compiler/compiler_warnings_control.h"
+#include "qtcore_helpers/qstring_hash.hpp" // qtutils
 
 
 DISABLE_COMPILER_WARNINGS
+#include <3rdparty/ankerl/unordered_dense.h>
+
+#include <QString>
 #include <QStringBuilder>
 RESTORE_COMPILER_WARNINGS
 
 #include <algorithm>
-#include <map>
+#include <functional>
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -28,7 +35,8 @@ struct SideEntry {
 	bool isDirectory = false;
 };
 
-using SideMap = std::map<QString /* relative path */, SideEntry>;
+template <typename Value>
+using RelativePathMap = ankerl::unordered_dense::map<QString, Value, QStringHash, std::equal_to<>>;
 
 // '/'-separated, ending with '/'
 QString rootPrefix(const QString& root)
@@ -38,9 +46,10 @@ QString rootPrefix(const QString& root)
 	return withTrailingSeparator(path);
 }
 
-SideMap enumerateSide(const QString& prefix, const std::atomic<bool>& abort)
+// In the order of the scan
+std::vector<SideEntry> enumerateSide(const QString& prefix, const std::atomic<bool>& abort)
 {
-	SideMap entries;
+	std::vector<SideEntry> entries;
 
 	scanDirectory(prefix, [&entries, &prefix](const QString& parentPath, const thin_io::directory_entry& item, bool /*reachedThroughLink*/) {
 		assert_debug_only(parentPath.startsWith(prefix));
@@ -53,8 +62,7 @@ SideMap enumerateSide(const QString& prefix, const std::atomic<bool>& abort)
 		if (status.attributes.kind == thin_io::entry_kind::regular_file)
 			entry.fileSize = status.logical_size.value_or(0);
 
-		QString key = entry.relativePath;
-		entries.emplace(std::move(key), std::move(entry));
+		entries.push_back(std::move(entry));
 	}, abort);
 
 	return entries;
@@ -95,15 +103,15 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 	FolderComparisonResult result;
 
 	const QString leftPrefix = rootPrefix(leftRoot), rightPrefix = rootPrefix(rightRoot);
-	SideMap left = enumerateSide(leftPrefix, abort);
-	SideMap right = enumerateSide(rightPrefix, abort);
+	const std::vector<SideEntry> left = enumerateSide(leftPrefix, abort);
+	const std::vector<SideEntry> right = enumerateSide(rightPrefix, abort);
 	if (abort)
 	{
 		result.aborted = true;
 		return result;
 	}
 
-	std::vector<std::pair<SideEntry, SideEntry>> contentCandidates;
+	std::vector<std::pair<const SideEntry*, const SideEntry*>> contentCandidates; // Into left and right
 	uint64_t totalCandidateBytes = 0;
 
 	const auto classifyPair = [&](const SideEntry& l, const SideEntry& r) {
@@ -119,62 +127,84 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 		}
 
 		totalCandidateBytes += leftBytes;
-		contentCandidates.emplace_back(l, r);
+		contentCandidates.emplace_back(&l, &r);
 	};
 
-	for (auto leftIt = left.begin(); leftIt != left.end(); )
+	std::vector<bool> rightPaired(right.size());
+	RelativePathMap<size_t> rightIndexByPath;
+	rightIndexByPath.reserve(right.size());
+	for (size_t i = 0; i < right.size(); ++i)
 	{
-		const auto rightIt = right.find(leftIt->first);
-		if (rightIt == right.end())
+		// POSIX names that are not valid UTF-8 can decode to one path. On either side, only the first entry with a path counts.
+		if (!rightIndexByPath.try_emplace(right[i].relativePath, i).second)
+			rightPaired[i] = true;
+	}
+
+	std::vector<const SideEntry*> unpairedLeft;
+	// In the order of the scan: the contents are compared in this order later
+	for (const SideEntry& entry : left)
+	{
+		const auto counterpart = rightIndexByPath.find(entry.relativePath);
+		if (counterpart == rightIndexByPath.end())
 		{
-			++leftIt;
+			unpairedLeft.push_back(&entry);
 			continue;
 		}
 
-		classifyPair(leftIt->second, rightIt->second);
-		right.erase(rightIt);
-		leftIt = left.erase(leftIt);
+		const size_t rightIndex = counterpart->second;
+		if (rightPaired[rightIndex])
+			continue; // Another entry with this path came first
+
+		rightPaired[rightIndex] = true;
+		classifyPair(entry, right[rightIndex]);
 	}
+
+	// Path order decides which of several left entries that fold to one path gets the right entry: the scan's order depends on the filesystem
+	std::ranges::stable_sort(unpairedLeft, {}, &SideEntry::relativePath);
+	const auto repeated = std::ranges::unique(unpairedLeft, {}, &SideEntry::relativePath);
+	unpairedLeft.erase(repeated.begin(), repeated.end());
 
 	// Only what the exact pass left over is folded, so that two entries differing just in case on a case-sensitive
 	// filesystem still pair with their true counterparts rather than with each other.
-	if (pairingMode == PairingMode::FoldCaseAndNormalization && !left.empty() && !right.empty())
+	RelativePathMap<std::optional<size_t>> foldedRight; // Folded path -> the one unpaired right entry it stands for; empty when several do
+	if (pairingMode == PairingMode::FoldCaseAndNormalization && !unpairedLeft.empty())
 	{
-		std::map<QString, QString> foldedRight; // Folded key -> the one exact key it stands for; emptied when several do
-		for (const auto& item : right)
+		for (size_t i = 0; i < right.size(); ++i)
 		{
-			const auto [it, inserted] = foldedRight.emplace(foldedKey(item.first), item.first);
-			if (!inserted)
-				it->second.clear();
-		}
-
-		for (auto leftIt = left.begin(); leftIt != left.end(); )
-		{
-			const auto foldedIt = foldedRight.find(foldedKey(leftIt->first));
-			if (foldedIt == foldedRight.end() || foldedIt->second.isEmpty())
-			{
-				++leftIt; // No counterpart, or several equally plausible ones - refuse to guess
+			if (rightPaired[i])
 				continue;
-			}
 
-			const auto rightIt = right.find(foldedIt->second);
-			assert_debug_only(rightIt != right.end());
-			classifyPair(leftIt->second, rightIt->second);
-			right.erase(rightIt);
-			foldedRight.erase(foldedIt);
-			leftIt = left.erase(leftIt);
+			const auto [it, inserted] = foldedRight.try_emplace(foldedKey(right[i].relativePath), i);
+			if (!inserted)
+				it->second.reset();
 		}
 	}
 
-	for (const auto& item : left)
-		result.differences.push_back(singleSidedEntry(item.second, EntryDifference::OnlyInLeft));
+	for (const SideEntry* const entry : unpairedLeft)
+	{
+		const auto foldedIt = foldedRight.empty() ? foldedRight.end() : foldedRight.find(foldedKey(entry->relativePath));
+		if (foldedIt == foldedRight.end() || !foldedIt->second)
+		{
+			// No counterpart, or several equally plausible ones - refuse to guess
+			result.differences.push_back(singleSidedEntry(*entry, EntryDifference::OnlyInLeft));
+			continue;
+		}
 
-	for (const auto& item : right)
-		result.differences.push_back(singleSidedEntry(item.second, EntryDifference::OnlyInRight));
+		const size_t rightIndex = *foldedIt->second;
+		rightPaired[rightIndex] = true;
+		classifyPair(*entry, right[rightIndex]);
+		foldedRight.erase(foldedIt);
+	}
+
+	for (size_t i = 0; i < right.size(); ++i)
+	{
+		if (!rightPaired[i])
+			result.differences.push_back(singleSidedEntry(right[i], EntryDifference::OnlyInRight));
+	}
 
 	CFileContentComparer comparer;
 	uint64_t comparedBytes = 0;
-	for (const auto& candidate : contentCandidates)
+	for (const auto& [leftEntry, rightEntry] : contentCandidates)
 	{
 		if (abort)
 		{
@@ -182,8 +212,8 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 			break;
 		}
 
-		const auto comparison = comparer.compare(leftPrefix % candidate.first.relativePath,
-			rightPrefix % candidate.second.relativePath, abort, [&](uint64_t bytesCompared) {
+		const auto comparison = comparer.compare(leftPrefix % leftEntry->relativePath,
+			rightPrefix % rightEntry->relativePath, abort, [&](uint64_t bytesCompared) {
 				comparedBytes += bytesCompared;
 				if (onProgress)
 					onProgress(static_cast<int>(comparedBytes * 100 / totalCandidateBytes)); // Non-zero whenever any bytes get reported
@@ -196,10 +226,10 @@ FolderComparisonResult compareFolders(const QString& leftRoot, const QString& ri
 			break;
 		case ContentComparisonResult::Different:
 		case ContentComparisonResult::StreamsDiffer:
-			result.differences.push_back(pairedEntry(candidate.first, candidate.second, EntryDifference::Different));
+			result.differences.push_back(pairedEntry(*leftEntry, *rightEntry, EntryDifference::Different));
 			break;
 		case ContentComparisonResult::Error:
-			result.differences.push_back(pairedEntry(candidate.first, candidate.second, EntryDifference::ComparisonFailed));
+			result.differences.push_back(pairedEntry(*leftEntry, *rightEntry, EntryDifference::ComparisonFailed));
 			break;
 		case ContentComparisonResult::Aborted:
 			result.aborted = true;

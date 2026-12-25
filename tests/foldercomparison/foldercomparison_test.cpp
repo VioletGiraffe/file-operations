@@ -266,6 +266,45 @@ TEST_CASE("compareFolders: pairing of names in different Unicode normalization f
 	}
 }
 
+TEST_CASE("compareFolders: several names that fold to one on the other side", "[foldercomparison]")
+{
+	QTemporaryDir several, one;
+	REQUIRE(several.isValid());
+	REQUIRE(one.isValid());
+
+	// The first letter and the form of the last one differ, so that both can exist on a filesystem that ignores case.
+	// NTFS lists the lowercase name first, path order puts the uppercase one first.
+	const QString precomposed = QStringLiteral("caf") % QChar{ 0x00E9 }, decomposed = QStringLiteral("cafe") % QChar{ 0x0301 };
+	const QString firstInPathOrder = 'Z' % precomposed, second = 'z' % decomposed;
+	writeFile(several.path() % '/' % firstInPathOrder, QByteArray(40, 'u'));
+	writeFile(several.path() % '/' % second, QByteArray(40, 'u'));
+	writeFile(one.path() % "/z" % precomposed, QByteArray(40, 'u'));
+
+	if (compareFolders(several.path(), one.path()).differences.size() != 3)
+	{
+		WARN("The three names are not distinct on this filesystem, or were normalized on create");
+		return;
+	}
+
+	{
+		// Several on the left: the first in path order gets the counterpart
+		const auto result = compareFolders(several.path(), one.path(), PairingMode::FoldCaseAndNormalization);
+
+		CHECK(result.identicalFiles == 1);
+		REQUIRE(result.differences.size() == 1);
+		CHECK(result.differences.front().relativePath == second);
+		CHECK(result.differences.front().status == EntryDifference::OnlyInLeft);
+	}
+
+	{
+		// Several on the right: none is preferred over the other
+		const auto result = compareFolders(one.path(), several.path(), PairingMode::FoldCaseAndNormalization);
+
+		CHECK(result.identicalFiles == 0);
+		CHECK(result.differences.size() == 3);
+	}
+}
+
 TEST_CASE("compareFolders: progress rises to completion", "[foldercomparison]")
 {
 	QTemporaryDir left, right;
