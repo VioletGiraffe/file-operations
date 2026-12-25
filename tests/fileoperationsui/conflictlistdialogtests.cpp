@@ -285,6 +285,58 @@ TEST_CASE("conflict list: rows under a skipped or renamed root need no answer", 
 	}
 }
 
+TEST_CASE("conflict list: a file selected apart from its folder is answered apart from it", "[conflictlist]")
+{
+	// The sources: src, other.bin, src/a.bin
+	ConflictPlan plan = mergePlan();
+	plan.push_back(conflict(IssueKind::FileReplacement, snapshot("src/a.bin", OperationEntryKind::RegularFile, 700),
+		snapshot("dest/a.bin", OperationEntryKind::RegularFile, 50), 2000, 1000));
+	TestListDialog dialog{ std::move(plan), PromptOperation::Copy };
+	const CConflictListModel& model = dialog.model();
+	click(dialog, "btnShowList");
+
+	REQUIRE(model.rowCount() == 3);
+	CHECK(model.rowCount(model.index(0, 0)) == 3);
+	CHECK(!model.parent(model.indexOf(5)).isValid());
+
+	selectPlanRows(dialog, { 0 });
+	click(dialog, "btnSkip");
+	CHECK(!model.isApplicable(1));
+	CHECK(model.isApplicable(5));
+	CHECK(model.unansweredCount() == 2); // other.bin and the separate src/a.bin
+}
+
+TEST_CASE("conflict list: rows inside a root renamed to another existing folder can be answered", "[conflictlist]")
+{
+	using enum IssueKind;
+	using enum OperationEntryKind;
+	// The re-planned rows: the rename, the same source against the folder of the new name, and a file in that folder
+	ConflictPlan plan{
+		conflict(RootDirectoryMerge, snapshot("src", Directory), snapshot("dest/src", Directory)),
+		conflict(RootDirectoryMerge, snapshot("src", Directory), snapshot("dest/src2", Directory)),
+		conflict(FileReplacement, snapshot("src/a.bin", RegularFile, 700), snapshot("dest/src2/a.bin", RegularFile, 50)),
+	};
+	plan[0].resolution = Decision{ DecisionAction::Rename, DecisionScope::ThisItem, QStringLiteral("src2") };
+	TestListDialog dialog{ std::move(plan), PromptOperation::Copy };
+	const CConflictListModel& model = dialog.model();
+
+	REQUIRE(model.rowCount() == 2);
+	CHECK(model.parent(model.indexOf(2)) == model.indexOf(1));
+	CHECK(model.unansweredCount() == 2);
+
+	selectPlanRows(dialog, { 1 });
+	click(dialog, "btnMerge");
+	selectPlanRows(dialog, { 2 });
+	click(dialog, "btnReplace");
+	const auto resolutions = askWith(dialog, [](CConflictListDialog& d) { click(d, "btnStart"); });
+	REQUIRE(resolutions.has_value());
+	REQUIRE(resolutions->size() == 3);
+	CHECK((*resolutions)[0]->action == DecisionAction::Rename);
+	CHECK((*resolutions)[1]->action == DecisionAction::Merge);
+	REQUIRE((*resolutions)[2].has_value());
+	CHECK((*resolutions)[2]->action == DecisionAction::Replace);
+}
+
 TEST_CASE("conflict list: renaming", "[conflictlist]")
 {
 	SECTION("one selected row takes a new name; several cannot")

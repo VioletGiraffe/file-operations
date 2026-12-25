@@ -16,9 +16,10 @@ RESTORE_COMPILER_WARNINGS
 #include <optional>
 #include <vector>
 
-// The plan as a two-level tree: a row whose source lies under an earlier directory row's source is that row's child,
-// every other row is top-level. Holds the resolutions as the user sets them. A row is applicable while its parent row
-// is not answered Skip or Rename; an inapplicable row is disabled and resolves to nullopt.
+// The plan as a two-level tree. A row is the child of the last top-level row before it if that row is a directory that
+// holds the row's source; every other row is top-level.
+// Holds the resolutions as the user sets them. A row is applicable while its parent row is not answered Skip or Rename;
+// an inapplicable row is disabled and resolves to nullopt.
 class CConflictListModel final : public QAbstractItemModel
 {
 public:

@@ -72,15 +72,13 @@ CConflictListModel::CConflictListModel(ConflictPlan plan, const PromptOperation 
 		if (!row.conflict.renameTargetTakenByAnotherItem)
 			row.resolution = row.conflict.resolution;
 
-		// The plan lists a directory before what it holds, so the parent is a top-level directory row seen earlier.
-		for (const size_t candidate : _topLevelRows)
+		// The plan lists what a directory holds right after the directory, so only the last top-level row can be the parent.
+		// A directory renamed to a name that exists too has a row for each name: its contents depend on the last one.
+		if (!_topLevelRows.empty())
 		{
-			const EntrySnapshot& candidateSource = _rows[candidate].conflict.issue.source;
-			if (isDirectoryLike(candidateSource.kind) && row.conflict.issue.source.path.isStrictDescendantOf(candidateSource.path))
-			{
-				row.parentRow = candidate;
-				break;
-			}
+			const EntrySnapshot& lastTopLevelSource = _rows[_topLevelRows.back()].conflict.issue.source;
+			if (isDirectoryLike(lastTopLevelSource.kind) && row.conflict.issue.source.path.isStrictDescendantOf(lastTopLevelSource.path))
+				row.parentRow = _topLevelRows.back();
 		}
 
 		const size_t planRow = _rows.size();
