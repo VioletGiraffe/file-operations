@@ -60,8 +60,8 @@ Important boundaries:
    with the context recording: a conflict (collision, type mismatch, unsupported entry, read-only source of a
    copy-based move) becomes a plan row instead of a prompt, and the walk descends as if every merge were accepted.
    The plan is presented once, re-planned only while answers rename something, and its answers are stored per
-   (source path, issue kind) as a queue. Execution then resolves every node again as if unplanned; the context
-   answers a question from the stored queue when the same key comes up, and prompts live otherwise. Errors
+   (source path, destination path, issue kind) as a queue. Execution then resolves every node again as if unplanned;
+   the context answers a question from the stored queue when the same key comes up, and prompts live otherwise. Errors
    (`ActionFailed`) are never planned. Planning writes only what a move writes before its first question: the
    destination parent chain and the optimistic whole-root rename.
    - Two items planned onto one final name: a rename that causes it is refused in the plan; two unrenamed names that

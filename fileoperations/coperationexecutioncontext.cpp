@@ -189,7 +189,7 @@ std::optional<Decision> COperationExecutionContext::resolveDecision(OperationIss
 
 std::optional<Decision> COperationExecutionContext::takePlannedDecision(const OperationIssue& issue)
 {
-	const auto queue = _plannedDecisions.find(PlannedDecisionKey{ issue.source.path.value(), issue.kind });
+	const auto queue = _plannedDecisions.find(PlannedDecisionKey{ issue });
 	if (queue == _plannedDecisions.end() || queue->second.nextRow == queue->second.rows.size())
 		return {};
 
@@ -245,7 +245,7 @@ void COperationExecutionContext::setPlannedDecisions(ConflictPlan plan)
 
 		const AllowedActions plannable = plannableActionsFor(row.issue.kind);
 		assert_r(std::ranges::find(plannable, row.resolution->action) != plannable.end() && row.resolution->scope == DecisionScope::ThisItem);
-		_plannedDecisions[PlannedDecisionKey{ row.issue.source.path.value(), row.issue.kind }].rows.push_back(i);
+		_plannedDecisions[PlannedDecisionKey{ row.issue }].rows.push_back(i);
 	}
 }
 

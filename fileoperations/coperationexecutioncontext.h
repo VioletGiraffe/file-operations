@@ -111,8 +111,8 @@ public:
 	// Only while recording: marks this source's most recent Rename row as taken, so the plan asks for it again.
 	void flagRenameTargetTaken(const CEntryPath& source);
 
-	// The rows' resolutions become the planned decisions: one queue per (source path, kind), consumed in order by
-	// resolveDecision. Replaces the previous plan. A row without a resolution stores nothing.
+	// The rows' resolutions become the planned decisions: one queue per (source path, destination path, kind), consumed
+	// in order by resolveDecision. Replaces the previous plan. A row without a resolution stores nothing.
 	void setPlannedDecisions(ConflictPlan plan);
 
 	// The wait is excluded from progress speed/ETA. nullopt = cancellation overrode the plan.
@@ -137,9 +137,18 @@ public:
 	[[nodiscard]] OperationSummary makeSummary(CompletionStatus status) const;
 
 private:
+	// The destination too: a renamed root brings the same source to another destination
 	struct PlannedDecisionKey
 	{
+		explicit PlannedDecisionKey(const OperationIssue& issue) :
+			sourcePath{ issue.source.path.value() },
+			destinationPath{ issue.destination ? issue.destination->path.value() : QString{} },
+			kind{ issue.kind }
+		{
+		}
+
 		QString sourcePath;
+		QString destinationPath; // Empty for a kind without a destination entry
 		IssueKind kind;
 
 		[[nodiscard]] bool operator==(const PlannedDecisionKey&) const noexcept = default;
@@ -150,7 +159,10 @@ private:
 		using is_avalanching = std::true_type;
 		[[nodiscard]] size_t operator()(const PlannedDecisionKey& key) const noexcept
 		{
-			return ::rapidhash64(key.sourcePath.constData(), static_cast<size_t>(key.sourcePath.size()) * sizeof(QChar), static_cast<uint64_t>(key.kind));
+			const auto hash = [](const QString& path, const uint64_t seed) {
+				return ::rapidhash64(path.constData(), static_cast<size_t>(path.size()) * sizeof(QChar), seed);
+			};
+			return hash(key.destinationPath, hash(key.sourcePath, static_cast<uint64_t>(key.kind)));
 		}
 	};
 

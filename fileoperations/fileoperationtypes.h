@@ -295,7 +295,7 @@ struct Decision
 
 // --- Up-front conflict planning ---
 // A transfer finds its conflicts before it writes anything the user has not yet decided on, and presents them as one
-// plan. Execution asks every question again and applies the stored answer where the same (source, kind) comes up.
+// plan. Execution asks every question again and applies the stored answer where the same (source, destination, kind) comes up.
 
 // Never ActionFailed: errors are prompted live, in every phase.
 struct PlannedConflict

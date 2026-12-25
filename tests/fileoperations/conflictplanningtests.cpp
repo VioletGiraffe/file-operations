@@ -203,6 +203,80 @@ TEST_CASE("conflict planning: a rename is re-planned", "[planning]")
 	}
 }
 
+TEST_CASE("conflict planning: an answer applies to the destination it was given for only", "[planning]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	REQUIRE(QDir{}.mkpath(base % "/src"));
+	writeTestFile(base % "/src/a.bin", patternedContents(100));
+	REQUIRE(QDir{}.mkpath(base % "/dest/src"));
+	writeTestFile(base % "/dest/src/a.bin", QByteArray{ "OLD SRC" });
+	REQUIRE(QDir{}.mkpath(base % "/dest/src2"));
+	writeTestFile(base % "/dest/src2/a.bin", QByteArray{ "OLD SRC2" });
+
+	OperationScript script;
+
+	SECTION("the root is merged after all: the answer for the renamed root's file does not replace the original one's")
+	{
+		script.answerPlan = [&](const ConflictPlan& plan) {
+			REQUIRE(script.seenPlans.size() <= 2); // An answer that is never accepted would be asked for endlessly
+			if (script.seenPlans.size() == 1)
+			{
+				REQUIRE(plan.size() == 2);
+				return ConflictResolutions{ renameTo(QStringLiteral("src2")), std::nullopt };
+			}
+
+			REQUIRE(plan.size() == 3);
+			REQUIRE(plan[2].issue.destination.has_value());
+			CHECK(plan[2].issue.destination->path == ep(base % "/dest/src2/a.bin"));
+			return ConflictResolutions{ act(DecisionAction::Merge), act(DecisionAction::Merge), act(DecisionAction::Replace) };
+		};
+		script.decisions = { act(DecisionAction::Skip) }; // The live prompt's answer
+		const auto summary = runCopy(script, { base % "/src" }, DestinationIntent::IntoDirectory, base % "/dest");
+
+		CHECK(summary.status == CompletionStatus::Completed);
+		CHECK(script.seenPlans.size() == 2);
+		CHECK(readFileContents(base % "/dest/src/a.bin") == QByteArray{ "OLD SRC" });
+		CHECK(readFileContents(base % "/dest/src2/a.bin") == QByteArray{ "OLD SRC2" });
+		REQUIRE(script.seenRequests.size() == 1);
+		REQUIRE(script.seenRequests[0].issue.destination.has_value());
+		CHECK(script.seenRequests[0].issue.destination->path == ep(base % "/dest/src/a.bin"));
+	}
+
+	SECTION("a file selected apart from its folder: its answer does not go to the copy inside the renamed folder")
+	{
+		writeTestFile(base % "/dest/a.bin", QByteArray{ "OLD APART" });
+
+		script.answerPlan = [&](const ConflictPlan& plan) {
+			REQUIRE(script.seenPlans.size() <= 2); // An answer that is never accepted would be asked for endlessly
+			if (script.seenPlans.size() == 1)
+			{
+				REQUIRE(plan.size() == 3);
+				return ConflictResolutions{ renameTo(QStringLiteral("src2")), std::nullopt, act(DecisionAction::Replace) };
+			}
+
+			REQUIRE(plan.size() == 4);
+			REQUIRE(plan[2].issue.destination.has_value());
+			CHECK(plan[2].issue.destination->path == ep(base % "/dest/src2/a.bin"));
+			CHECK(!plan[2].resolution.has_value());
+			REQUIRE(plan[3].issue.destination.has_value());
+			CHECK(plan[3].issue.destination->path == ep(base % "/dest/a.bin"));
+			CHECK(plan[3].resolution.has_value());
+			return ConflictResolutions{ plan[0].resolution, act(DecisionAction::Merge), act(DecisionAction::Skip), plan[3].resolution };
+		};
+		const auto summary = runCopy(script, { base % "/src", base % "/src/a.bin" }, DestinationIntent::IntoDirectory, base % "/dest");
+
+		CHECK(summary.status == CompletionStatus::Completed);
+		CHECK(script.seenPlans.size() == 2);
+		CHECK(script.seenRequests.empty());
+		CHECK(readFileContents(base % "/dest/src/a.bin") == QByteArray{ "OLD SRC" });
+		CHECK(readFileContents(base % "/dest/src2/a.bin") == QByteArray{ "OLD SRC2" });
+		CHECK(readFileContents(base % "/dest/a.bin") == patternedContents(100));
+	}
+}
+
 TEST_CASE("conflict planning: a rename onto a name another item takes is refused", "[planning]")
 {
 	QTemporaryDir tempDir;
