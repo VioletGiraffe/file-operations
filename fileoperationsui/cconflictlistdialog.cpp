@@ -7,6 +7,7 @@
 #include "assert/advanced_assert.h"
 #include "lang/utils.hpp" // mv()
 #include "qtcore_helpers/displayformatting.hpp"
+#include "qtcore_helpers/rowselection.hpp"
 #include "utils/filemanager.h"
 
 
@@ -20,11 +21,11 @@ DISABLE_COMPILER_WARNINGS
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QInputDialog>
-#include <QItemSelection>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QModelIndex>
 #include <QPoint>
 #include <QPushButton>
 #include <QRect>
@@ -358,15 +359,15 @@ bool CConflictListDialog::askRowRename(const size_t planRow)
 
 void CConflictListDialog::selectRows(const std::function<bool(size_t planRow)>& predicate)
 {
-	QItemSelection selection;
+	std::vector<QModelIndex> rows;
 	for (size_t i = 0; i < _model.rowsTotal(); ++i)
 	{
 		if (_model.isApplicable(i) && predicate(i))
-			selection.select(_model.indexOf(i, 0), _model.indexOf(i, CConflictListModel::ColumnCount - 1));
+			rows.push_back(_model.indexOf(i));
 	}
-	ui->conflictsView->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-	if (!selection.isEmpty())
-		ui->conflictsView->scrollTo(selection.first().topLeft());
+	selectOnlyRows(*ui->conflictsView->selectionModel(), rows);
+	if (!rows.empty())
+		ui->conflictsView->scrollTo(rows.front());
 }
 
 void CConflictListDialog::updateSummaryAndButtons()
@@ -390,7 +391,7 @@ void CConflictListDialog::updateSummaryAndButtons()
 std::vector<size_t> CConflictListDialog::selectedPlanRows() const
 {
 	std::vector<size_t> rows;
-	for (const QModelIndex& index : ui->conflictsView->selectionModel()->selectedRows())
+	for (const QModelIndex& index : selectedRowIndexes(*ui->conflictsView->selectionModel()))
 	{
 		if (_model.isApplicable(_model.planRow(index)))
 			rows.push_back(_model.planRow(index));
