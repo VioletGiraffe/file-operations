@@ -138,15 +138,11 @@ QString CBatchRenamePattern::newName(const BatchRenameSource& source, const int 
 	return result;
 }
 
-// Equal for the spellings that the mainstream filesystems treat as one name.
-// A wrong guess for a filesystem costs extra rename attempts, never a wrong rename: inlineRename() checks the disk.
+// Equal for the spellings that a filesystem may treat as one name. On every platform: FAT32 and exFAT ignore case on Linux too.
+// Where the filesystem tells the spellings apart, this costs extra rename attempts, never a wrong rename: inlineRename() checks the disk.
 [[nodiscard]] static QString foldedPath(const CEntryPath& path)
 {
-#if defined(_WIN32) || defined(__APPLE__)
 	return path.value().normalized(QString::NormalizationForm_C).toCaseFolded();
-#else
-	return path.value();
-#endif
 }
 
 // Returns false when shouldContinue stopped the batch
