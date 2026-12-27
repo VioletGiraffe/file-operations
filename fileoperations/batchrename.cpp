@@ -138,15 +138,26 @@ QString CBatchRenamePattern::newName(const BatchRenameSource& source, const int 
 	return result;
 }
 
+// Equal for the spellings that the mainstream filesystems treat as one name.
+// A wrong guess for a filesystem costs extra rename attempts, never a wrong rename: inlineRename() checks the disk.
+[[nodiscard]] static QString foldedPath(const CEntryPath& path)
+{
+#if defined(_WIN32) || defined(__APPLE__)
+	return path.value().normalized(QString::NormalizationForm_C).toCaseFolded();
+#else
+	return path.value();
+#endif
+}
+
 // Returns false when shouldContinue stopped the batch
 [[nodiscard]] static bool renameItemsOfOneLevel(const std::vector<BatchRenameItem>& items, std::vector<size_t> pending,
 	std::vector<std::optional<InlineRenameResult>>& results, const std::function<bool()>& shouldContinue)
 {
-	// Another pass follows any pass that renamed something: the waiting lookup matches exact spelling, and a filesystem may not.
+	// Another pass follows any pass that renamed something: the waiting lookup can miss an item, see foldedPath().
 	for (bool renamedAny = true; renamedAny && !pending.empty();)
 	{
 		renamedAny = false;
-		QHash<QString, size_t> waitingForName; // Taken target path -> the item waiting for it
+		QHash<QString, size_t> waitingForName; // foldedPath() of the taken target -> the item waiting for it
 
 		for (size_t item : pending)
 		{
@@ -160,7 +171,7 @@ QString CBatchRenamePattern::newName(const BatchRenameSource& source, const int 
 				const InlineRenameResult& result = results[item].emplace(inlineRename(current.source, current.newName, InlineRenameReplacement::Never));
 				if (result.status == InlineRenameStatus::Rejected)
 				{
-					waitingForName.insert(current.source.parent().child(current.newName).value(), item);
+					waitingForName.insert(foldedPath(current.source.parent().child(current.newName)), item);
 					break;
 				}
 
@@ -169,7 +180,7 @@ QString CBatchRenamePattern::newName(const BatchRenameSource& source, const int 
 
 				renamedAny = true;
 				// The old name is free now, so the item waiting for it goes next
-				const auto waiting = waitingForName.constFind(current.source.value());
+				const auto waiting = waitingForName.constFind(foldedPath(current.source));
 				if (waiting == waitingForName.cend())
 					break;
 

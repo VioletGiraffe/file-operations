@@ -236,6 +236,47 @@ TEST_CASE("batch rename: a chain completes in any order; a cycle stays as it is"
 	}
 }
 
+TEST_CASE("batch rename: a chain of names spelled differently takes one pass", "[batchrename]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString base = tempDir.path();
+
+	QString oldPrefix;
+	QString newPrefix;
+	SECTION("another letter case")
+	{
+		oldPrefix = QStringLiteral("IMG_");
+		newPrefix = QStringLiteral("img_");
+	}
+	SECTION("another Unicode form")
+	{
+		newPrefix = QStringLiteral("é_");
+		oldPrefix = newPrefix.normalized(QString::NormalizationForm_D);
+		REQUIRE(oldPrefix != newPrefix);
+	}
+
+	// 1->2, 2->3, ...: each item before the one holding its new name
+	constexpr int itemCount = 6;
+	std::vector<BatchRenameItem> items;
+	for (int i = 1; i <= itemCount; ++i)
+	{
+		const QString path = base % '/' % oldPrefix % QString::number(i);
+		writeTestFile(path, QByteArray::number(i));
+		items.push_back({ ep(path), newPrefix % QString::number(i + 1) });
+	}
+
+	int attempts = 0;
+	const auto results = batchRename(items, [&attempts] { ++attempts; return true; });
+
+	for (const auto& result : results)
+		CHECK(statusOf(result) == InlineRenameStatus::Renamed);
+	for (int i = 1; i <= itemCount; ++i)
+		CHECK(readFileContents(base % '/' % newPrefix % QString::number(i + 1)) == QByteArray::number(i));
+	// Every item but the last is rejected once and renamed once. Fewer where the filesystem tells the spellings apart.
+	CHECK(attempts <= 2 * itemCount - 1);
+}
+
 TEST_CASE("batch rename: items under another item's folder are renamed in any order", "[batchrename]")
 {
 	QTemporaryDir tempDir;
