@@ -24,7 +24,6 @@ DISABLE_COMPILER_WARNINGS
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
 #include <QModelIndex>
 #include <QPoint>
 #include <QPushButton>
@@ -159,11 +158,8 @@ void CConflictListDialog::addRowActions(QMenu& menu, const size_t planRow)
 {
 	const auto addEntryActions = [&](const CEntryPath& path, const QString& revealText, const QString& copyText) {
 		const QString nativePath = QDir::toNativeSeparators(path.value());
-		menu.addAction(revealText, this, [this, nativePath] {
-			// The plan lists a link as an entry of its own
-			if (!revealInFileManager(nativePath, LinkHandling::NoFollow))
-				QMessageBox::warning(this, tr("File not found"), tr("This file or folder no longer exists:\n%1").arg(nativePath));
-		});
+		// NoFollow: the plan lists a link as an entry of its own
+		menu.addAction(revealText, this, [this, nativePath] { revealInFileManagerInteractive(nativePath, this, LinkHandling::NoFollow); });
 		menu.addAction(copyText, this, [nativePath] { QGuiApplication::clipboard()->setText(nativePath); });
 	};
 

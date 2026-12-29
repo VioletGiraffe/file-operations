@@ -144,7 +144,7 @@ shows the rows as a two-level tree (a row is the child of the last top-level row
 holds its source), action buttons apply to the selected rows that allow the action, a Select menu picks rows by kind or
 comparison, and Start is enabled only once every applicable row is answered. A row under a root answered Skip or Rename
 is disabled and resolves to nullopt.
-A row's context menu reveals either side in the system file manager (qtutils' `revealInFileManager`, a link as itself)
+A row's context menu reveals either side in the system file manager (qtutils' `revealInFileManagerInteractive`, a link as itself)
 or copies its full path.
 
 `CFileOperationPrompt` renders one decision request: only the actions the engine allows, the "remaining matching
