@@ -20,9 +20,11 @@ RESTORE_COMPILER_WARNINGS
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string.h>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -91,7 +93,7 @@ private:
 		return true;
 	}
 
-	const OpenFunction _open;
+	OpenFunction _open;
 	thin_io::file _file;
 	CacheMode _cacheMode = CacheMode::NoOsCaching;
 };
@@ -112,42 +114,77 @@ private:
 }
 
 constexpr uint64_t blockSize = 8 * 1024 * 1024;
+// compareDataWithEach() keeps all its files open; macOS allows 256 open files per process by default
+constexpr size_t maxFilesPerPass = 32;
+
+// Compares the reference with each of others in one pass over the reference. results: one per item of others.
+// Returns false if the reference could not be read; the results then mean nothing.
+// The buffers are of blockSize bytes
+[[nodiscard]] bool compareDataWithEach(CComparedData& reference, const std::span<CComparedData> others, const std::span<ContentComparisonResult> results,
+	std::byte* const referenceBuffer, std::byte* const otherBuffer, const std::atomic<bool>& abort, const std::function<void (uint64_t bytesCompared)>& onProgress)
+{
+	if (!reference.open())
+		return false;
+
+	const auto size = reference.size();
+	if (!size) [[unlikely]]
+		return false;
+
+	std::vector<size_t> undecided; // Indices into others and results
+	undecided.reserve(others.size());
+	for (size_t i = 0; i < others.size(); ++i)
+	{
+		if (abort)
+		{
+			results[i] = ContentComparisonResult::Aborted;
+			continue;
+		}
+
+		const auto otherSize = others[i].open() ? others[i].size() : std::nullopt;
+		if (!otherSize)
+			results[i] = ContentComparisonResult::Error;
+		else if (*otherSize != *size)
+			results[i] = ContentComparisonResult::Different;
+		else
+			undecided.push_back(i);
+	}
+
+	for (uint64_t pos = 0; pos < *size && !undecided.empty(); pos += blockSize)
+	{
+		const uint64_t blockLength = std::min(blockSize, *size - pos);
+
+		// Abort is checked before each open and read: a slow drive can take long over one
+		if (!abort && !reference.read(referenceBuffer, pos, blockLength)) [[unlikely]]
+			return false;
+
+		std::erase_if(undecided, [&](const size_t i) {
+			if (abort)
+				results[i] = ContentComparisonResult::Aborted;
+			else if (!others[i].read(otherBuffer, pos, blockLength)) [[unlikely]]
+				results[i] = ContentComparisonResult::Error;
+			else if (::memcmp(referenceBuffer, otherBuffer, static_cast<size_t>(blockLength)) != 0)
+				results[i] = ContentComparisonResult::Different;
+			else
+			{
+				if (onProgress)
+					onProgress(blockLength);
+				return false;
+			}
+			return true;
+		});
+	}
+
+	for (const size_t i : undecided)
+		results[i] = ContentComparisonResult::Equal;
+	return true;
+}
 
 // The buffers are of blockSize bytes
 [[nodiscard]] ContentComparisonResult compareData(CComparedData& a, CComparedData& b, std::byte* const bufferA, std::byte* const bufferB,
 	const std::atomic<bool>& abort, const std::function<void (uint64_t bytesCompared)>& onProgress)
 {
-	if (!a.open() || !b.open())
-		return ContentComparisonResult::Error;
-
-	const auto size = a.size(), sizeB = b.size();
-	if (!size || !sizeB) [[unlikely]]
-		return ContentComparisonResult::Error;
-	if (*size != *sizeB)
-		return ContentComparisonResult::Different;
-
-	for (uint64_t pos = 0; pos < *size; pos += blockSize)
-	{
-		const uint64_t blockLength = std::min(blockSize, *size - pos);
-
-		// Checked before each read: one read from a slow drive takes long
-		if (abort)
-			return ContentComparisonResult::Aborted;
-		if (!a.read(bufferA, pos, blockLength)) [[unlikely]]
-			return ContentComparisonResult::Error;
-		if (abort)
-			return ContentComparisonResult::Aborted;
-		if (!b.read(bufferB, pos, blockLength)) [[unlikely]]
-			return ContentComparisonResult::Error;
-
-		if (::memcmp(bufferA, bufferB, static_cast<size_t>(blockLength)) != 0)
-			return ContentComparisonResult::Different;
-
-		if (onProgress)
-			onProgress(blockLength);
-	}
-
-	return ContentComparisonResult::Equal;
+	ContentComparisonResult result = ContentComparisonResult::Error;
+	return compareDataWithEach(a, { &b, 1 }, { &result, 1 }, bufferA, bufferB, abort, onProgress) ? result : ContentComparisonResult::Error;
 }
 
 #ifdef _WIN32
@@ -218,6 +255,25 @@ ContentComparisonResult CFileContentComparer::compare(const QString& pathA, cons
 		return compareAlternateStreams(a.file(), b.file(), _bufferA.get(), _bufferB.get(), abort);
 #endif
 	return result;
+}
+
+std::optional<std::vector<ContentComparisonResult>> CFileContentComparer::compareContentsWithEach(const QString& referencePath, const std::span<const QString> otherPaths,
+	const std::atomic<bool>& abort, const std::function<void (uint64_t bytesCompared)>& onProgress)
+{
+	CComparedData reference{ openContents(referencePath) };
+	std::vector<ContentComparisonResult> results(otherPaths.size(), ContentComparisonResult::Aborted);
+	for (size_t first = 0; first < otherPaths.size() && !abort; first += maxFilesPerPass)
+	{
+		const size_t count = std::min(maxFilesPerPass, otherPaths.size() - first);
+		std::vector<CComparedData> others;
+		others.reserve(count);
+		for (const QString& path : otherPaths.subspan(first, count))
+			others.emplace_back(openContents(path));
+
+		if (!compareDataWithEach(reference, others, std::span{ results }.subspan(first, count), _bufferA.get(), _bufferB.get(), abort, onProgress))
+			return std::nullopt;
+	}
+	return results;
 }
 
 ContentComparisonResult compareFileContents(const QString& pathA, const QString& pathB, const std::atomic<bool>& abort,

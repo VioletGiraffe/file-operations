@@ -20,13 +20,16 @@ DISABLE_COMPILER_WARNINGS
 
 #include <QDir>
 #include <QFile>
+#include <QStringList>
 #include <QTemporaryDir>
 RESTORE_COMPILER_WARNINGS
 
 #include <atomic>
 #include <initializer_list>
 #include <iostream>
+#include <optional>
 #include <stdint.h>
+#include <vector>
 
 static uint32_t g_randomSeed = 0; // std::random seed
 
@@ -324,6 +327,103 @@ TEST_CASE("CFileContentComparer: one comparer gives each of several pairs its ow
 	CHECK(comparer.compare(largeA, largeB) == ContentComparisonResult::Equal);
 }
 
+TEST_CASE("CFileContentComparer: one file compared with several others gives each its own result", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(2 * comparisonBlockSize + 1);
+	const QString reference = writeFile(dir, QSL("reference"), data);
+	// The files that drop out early surround the equal ones
+	const QStringList others{
+		writeFile(dir, QSL("firstByte"), withByteFlipped(data, 0)),
+		writeFile(dir, QSL("equal"), data),
+		writeFile(dir, QSL("shorter"), data.first(data.size() - 1)),
+		dir.filePath(QSL("missing")),
+		writeFile(dir, QSL("secondBlock"), withByteFlipped(data, comparisonBlockSize)),
+		writeFile(dir, QSL("equalToo"), data),
+		writeFile(dir, QSL("lastByte"), withByteFlipped(data, data.size() - 1))
+	};
+
+	uint64_t reportedBytes = 0;
+	CFileContentComparer comparer;
+	const auto results = comparer.compareContentsWithEach(reference, others, std::atomic<bool>{ false }, [&reportedBytes](const uint64_t bytes) { reportedBytes += bytes; });
+
+	using enum ContentComparisonResult;
+	REQUIRE(results.has_value());
+	CHECK(*results == std::vector{ Different, Equal, Different, Error, Different, Equal, Different });
+	// The blocks found equal: all of two files, one of secondBlock, two of lastByte
+	CHECK(reportedBytes == static_cast<uint64_t>(2 * data.size() + 3 * comparisonBlockSize));
+}
+
+TEST_CASE("CFileContentComparer: a file compared with several others that cannot be read gives no results", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QStringList others{ writeFile(dir, QSL("a"), {}), dir.filePath(QSL("missing too")) };
+
+	CHECK_FALSE(CFileContentComparer{}.compareContentsWithEach(dir.filePath(QSL("missing")), others).has_value());
+}
+
+TEST_CASE("CFileContentComparer: an abort keeps the results already certain when comparing one file with several", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(comparisonBlockSize + 1);
+	const QString reference = writeFile(dir, QSL("reference"), data);
+	const QStringList others{ writeFile(dir, QSL("different"), withByteFlipped(data, 0)), writeFile(dir, QSL("a"), data), writeFile(dir, QSL("b"), data) };
+
+	std::atomic<bool> abort = false;
+	const auto results = CFileContentComparer{}.compareContentsWithEach(reference, others, abort, [&abort](uint64_t) { abort = true; });
+
+	using enum ContentComparisonResult;
+	REQUIRE(results.has_value());
+	CHECK(*results == std::vector{ Different, Aborted, Aborted });
+}
+
+TEST_CASE("CFileContentComparer: one file compared with more files than it opens at once", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(100);
+	const QString reference = writeFile(dir, QSL("reference"), data);
+	QStringList others;
+	std::vector<ContentComparisonResult> expected;
+	for (int i = 0; i < 70; ++i)
+	{
+		const bool equal = i % 3 != 0;
+		others.push_back(writeFile(dir, QString::number(i), equal ? data : withByteFlipped(data, i)));
+		expected.push_back(equal ? ContentComparisonResult::Equal : ContentComparisonResult::Different);
+	}
+
+	CHECK(CFileContentComparer{}.compareContentsWithEach(reference, others) == expected);
+}
+
+TEST_CASE("CFileContentComparer: a file that shrinks while one file is compared with several", "[filecontentcomparison]")
+{
+	const QTemporaryDir dir;
+	REQUIRE(dir.isValid());
+	const QByteArray data = patternedData(comparisonBlockSize + 1);
+	const QString reference = writeFile(dir, QSL("reference"), data);
+	const QStringList others{ writeFile(dir, QSL("a"), data), writeFile(dir, QSL("b"), data) };
+
+	QString shrinking;
+	std::optional<std::vector<ContentComparisonResult>> expected;
+	SECTION("The reference") { shrinking = reference; }
+	SECTION("One of the others")
+	{
+		shrinking = others[0];
+		expected = std::vector{ ContentComparisonResult::Error, ContentComparisonResult::Equal };
+	}
+
+	bool resized = false;
+	const auto results = CFileContentComparer{}.compareContentsWithEach(reference, others, std::atomic<bool>{ false }, [&](uint64_t) {
+		if (!resized)
+			resized = QFile{ shrinking }.resize(comparisonBlockSize);
+	});
+	CHECK(resized);
+	CHECK(results == expected);
+}
+
 TEST_CASE("compareFileContents: a file resized during the comparison", "[filecontentcomparison]")
 {
 	const QTemporaryDir dir;
@@ -449,6 +549,7 @@ TEST_CASE("compareFileContents: the streams of empty files are compared", "[file
 
 	writeStream(a, QSL("stream"), QByteArray{ "stream" });
 	CHECK(compareFileContents(a, b) == ContentComparisonResult::StreamsDiffer);
+	CHECK(CFileContentComparer{}.compareContentsWithEach(a, QStringList{ b }) == std::vector{ ContentComparisonResult::Equal }); // Contents only
 	writeStream(b, QSL("stream"), QByteArray{ "stream" });
 	CHECK(compareFileContents(a, b) == ContentComparisonResult::Equal);
 }
