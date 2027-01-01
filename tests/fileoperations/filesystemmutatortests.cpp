@@ -9,9 +9,12 @@
 
 // Submodule includes
 #include "compiler/compiler_warnings_control.h"
+#include "file.hpp" // thin_io
+#include "qt_paths.hpp" // thin_io
 
 
 DISABLE_COMPILER_WARNINGS
+#include <QByteArrayView>
 #include <QStringBuilder>
 #include <QTemporaryDir>
 RESTORE_COMPILER_WARNINGS
@@ -332,6 +335,28 @@ TEST_CASE("renameEntry: replace-existing-file replaces atomically", "[mutator]")
 	REQUIRE(CFileSystemMutator::renameEntry(ep(base % "/src.bin"), ep(base % "/dst.bin"), ReplacementMode::ReplaceExistingFile).has_value());
 	CHECK(entryAbsent(base % "/src.bin"));
 	CHECK(readFileContents(base % "/dst.bin") == newContents);
+}
+
+TEST_CASE("renameEntry: replace-existing-file replaces a file that is open for reading", "[mutator]")
+{
+	QTemporaryDir tempDir;
+	REQUIRE(tempDir.isValid());
+	const QString sourcePath = tempDir.path() % "/src.bin";
+	const QString destinationPath = tempDir.path() % "/dst.bin";
+	writeTestFile(sourcePath, "new");
+	writeTestFile(destinationPath, "old");
+	const bool readOnly = GENERATE(false, true);
+	setFileReadOnly(destinationPath, readOnly);
+
+	thin_io::file reader;
+	REQUIRE(reader.open(thin_io::native_path(destinationPath).data(), thin_io::file::access_mode::Read));
+	REQUIRE(CFileSystemMutator::renameEntry(ep(sourcePath), ep(destinationPath), ReplacementMode::ReplaceExistingFile).has_value());
+	CHECK(entryAbsent(sourcePath));
+	CHECK(readFileContents(destinationPath) == "new");
+
+	char contents[3];
+	REQUIRE(reader.pread(contents, sizeof(contents), 0) == sizeof(contents));
+	CHECK(QByteArrayView{ contents, sizeof(contents) } == "old");
 }
 
 #ifdef _WIN32

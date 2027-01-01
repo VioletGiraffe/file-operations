@@ -56,6 +56,8 @@ Important boundaries:
 7. Namespace decisions are path-bound. External processes can replace a source or destination between inspection,
    authorization, and mutation; eliminating that limitation would require stable identities plus handle-bound or
    conditional native operations, not another path recheck.
+   - So can another operation of this app: one that overwrites the source of a cross-device move while it is copied. The move
+     then deletes the new file. This is accepted. Windows does not refuse it: `thin_io::rename_entry()` replaces an open file.
 8. A transfer plans before it executes. Planning inspects and scans every root, and runs the destination resolvers
    with the context recording: a conflict (collision, type mismatch, unsupported entry, read-only source of a
    copy-based move) becomes a plan row instead of a prompt, and the walk descends as if every merge were accepted.
