@@ -350,7 +350,19 @@ TEST_CASE("renameEntry: replace-existing-file replaces a file that is open for r
 
 	thin_io::file reader;
 	REQUIRE(reader.open(thin_io::native_path(destinationPath).data(), thin_io::file::access_mode::Read));
-	REQUIRE(CFileSystemMutator::renameEntry(ep(sourcePath), ep(destinationPath), ReplacementMode::ReplaceExistingFile).has_value());
+	const auto replaced = CFileSystemMutator::renameEntry(ep(sourcePath), ep(destinationPath), ReplacementMode::ReplaceExistingFile);
+#ifdef _WIN32
+	// FAT and exFAT: Windows cannot replace an open file
+	if (filesystemHasNoLinks(tempDir.path()))
+	{
+		REQUIRE_FALSE(replaced.has_value());
+		CHECK(readFileContents(sourcePath) == "new");
+		CHECK(readFileContents(destinationPath) == "old");
+		setFileReadOnly(destinationPath, false); // Let QTemporaryDir clean up
+		return;
+	}
+#endif
+	REQUIRE(replaced.has_value());
 	CHECK(entryAbsent(sourcePath));
 	CHECK(readFileContents(destinationPath) == "new");
 
